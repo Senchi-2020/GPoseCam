@@ -1,5 +1,7 @@
 ﻿param(
     [string]$Version = "",
+    [string]$GPoseCamVersion = "",
+    [string]$AutoRollVersion = "",
     [switch]$Push
 )
 
@@ -7,87 +9,98 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 Set-Location $root
 
-$csprojPath = Join-Path $root "GPoseCam.csproj"
-$manifestPath = Join-Path $root "GPoseCam.json"
-$repoJsonPath = Join-Path $root "repo.json"
-$zipPath = Join-Path $root "plugins\GPoseCam\latest.zip"
-$dotnet = "D:\Dev\dotnet10\dotnet.exe"
+if (-not [string]::IsNullOrWhiteSpace($Version) -and [string]::IsNullOrWhiteSpace($GPoseCamVersion)) {
+    $GPoseCamVersion = $Version
+}
 
+$dotnet = "D:\Dev\dotnet10\dotnet.exe"
 if (-not (Test-Path $dotnet)) {
     throw "未找到 .NET 10 SDK：$dotnet"
 }
 
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-
-# 1. 可选更新版本号
-if (-not [string]::IsNullOrWhiteSpace($Version)) {
-    $csprojText = [System.IO.File]::ReadAllText($csprojPath, $utf8NoBom)
-    $csprojText = [regex]::Replace($csprojText, '<Version>[^<]+</Version>', "<Version>$Version</Version>")
-    [System.IO.File]::WriteAllText($csprojPath, $csprojText, $utf8NoBom)
-
-    $manifestText = [System.IO.File]::ReadAllText($manifestPath, $utf8NoBom)
-    $manifestObj = $manifestText | ConvertFrom-Json
-    $manifestObj.AssemblyVersion = $Version
-    [System.IO.File]::WriteAllText($manifestPath, ($manifestObj | ConvertTo-Json -Depth 10), $utf8NoBom)
-    Write-Host "[publish] 已将版本号更新为 $Version" -ForegroundColor Cyan
-}
-
-# 读取当前 manifest
-$manifest = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-$curVersion = $manifest.AssemblyVersion
-
-# 2. 编译 Release
-Write-Host "[publish] 正在编译 GPoseCam v$curVersion ..." -ForegroundColor Cyan
 $env:NUGET_PACKAGES = "D:\Dev\nuget-cache"
 $env:DOTNET_CLI_HOME = "D:\Dev\dotnet-home"
-& $dotnet build $csprojPath -c Release
-if ($LASTEXITCODE -ne 0) {
-    throw "编译失败（退出码 $LASTEXITCODE）"
+
+function Build-And-PackPlugin {
+    param(
+        [string]$Name,
+        [string]$ProjectDir,
+        [string]$NewVersion
+    )
+
+    $csprojPath = Join-Path $ProjectDir "$Name.csproj"
+    $manifestPath = Join-Path $ProjectDir "$Name.json"
+    $zipPath = Join-Path $root "plugins\$Name\latest.zip"
+
+    if (-not [string]::IsNullOrWhiteSpace($NewVersion)) {
+        $csprojText = [System.IO.File]::ReadAllText($csprojPath, $utf8NoBom)
+        $csprojText = [regex]::Replace($csprojText, '<Version>[^<]+</Version>', "<Version>$NewVersion</Version>")
+        [System.IO.File]::WriteAllText($csprojPath, $csprojText, $utf8NoBom)
+
+        $manifestText = [System.IO.File]::ReadAllText($manifestPath, $utf8NoBom)
+        $manifestObj = $manifestText | ConvertFrom-Json
+        $manifestObj.AssemblyVersion = $NewVersion
+        [System.IO.File]::WriteAllText($manifestPath, ($manifestObj | ConvertTo-Json -Depth 10), $utf8NoBom)
+        Write-Host "[publish] 已将 $Name 版本号更新为 $NewVersion" -ForegroundColor Cyan
+    }
+
+    $manifest = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $curVersion = $manifest.AssemblyVersion
+
+    Write-Host "[publish] 正在编译 $Name v$curVersion ..." -ForegroundColor Cyan
+    & $dotnet build $csprojPath -c Release | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Name 编译失败（退出码 $LASTEXITCODE）"
+    }
+
+    $dllOut = Join-Path $ProjectDir "bin\Release\$Name.dll"
+    $jsonOut = Join-Path $ProjectDir "bin\Release\$Name.json"
+    New-Item -ItemType Directory -Force -Path (Split-Path $zipPath) | Out-Null
+    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+    Compress-Archive -Path @($dllOut, $jsonOut) -DestinationPath $zipPath -CompressionLevel Optimal
+    Write-Host "[publish] 已生成 $zipPath" -ForegroundColor Green
+
+    $unixNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $downloadUrl = "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/$Name/latest.zip"
+
+    return [ordered]@{
+        Author              = $manifest.Author
+        Name                = $manifest.Name
+        InternalName        = $manifest.InternalName
+        AssemblyVersion     = $manifest.AssemblyVersion
+        Description         = $manifest.Description
+        Punchline           = $manifest.Punchline
+        RepoUrl             = "https://github.com/Senchi-2020/GPoseCam"
+        ApplicableVersion   = $manifest.ApplicableVersion
+        DalamudApiLevel     = $manifest.DalamudApiLevel
+        Tags                = $manifest.Tags
+        LastUpdate          = $unixNow
+        DownloadLinkInstall = $downloadUrl
+        DownloadLinkUpdate  = $downloadUrl
+        DownloadLinkTesting = $downloadUrl
+    }
 }
 
-# 3. 打包 plugins/GPoseCam/latest.zip（根目录直接放 dll 与 json）
-$dllOut = Join-Path $root "bin\Release\GPoseCam.dll"
-$jsonOut = Join-Path $root "bin\Release\GPoseCam.json"
-New-Item -ItemType Directory -Force -Path (Split-Path $zipPath) | Out-Null
-if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-Compress-Archive -Path @($dllOut, $jsonOut) -DestinationPath $zipPath -CompressionLevel Optimal
-Write-Host "[publish] 已生成 $zipPath" -ForegroundColor Green
+$gposeEntry = Build-And-PackPlugin -Name "GPoseCam" -ProjectDir $root -NewVersion $GPoseCamVersion
+$autoRollEntry = Build-And-PackPlugin -Name "AutoRoll" -ProjectDir "D:\FF14Plugins\AutoRoll" -NewVersion $AutoRollVersion
 
-# 4. 更新 repo.json
-$unixNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-$downloadUrl = "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/GPoseCam/latest.zip"
-$entry = [ordered]@{
-    Author              = $manifest.Author
-    Name                = $manifest.Name
-    InternalName        = $manifest.InternalName
-    AssemblyVersion     = $manifest.AssemblyVersion
-    Description         = $manifest.Description
-    Punchline           = $manifest.Punchline
-    RepoUrl             = "https://github.com/Senchi-2020/GPoseCam"
-    ApplicableVersion   = $manifest.ApplicableVersion
-    DalamudApiLevel     = $manifest.DalamudApiLevel
-    Tags                = $manifest.Tags
-    LastUpdate          = $unixNow
-    DownloadLinkInstall = $downloadUrl
-    DownloadLinkUpdate  = $downloadUrl
-    DownloadLinkTesting = $downloadUrl
-}
-$repoArray = @($entry)
+$repoJsonPath = Join-Path $root "repo.json"
+$repoArray = @($gposeEntry, $autoRollEntry)
 $repoJson = ConvertTo-Json -InputObject $repoArray -Depth 10
 [System.IO.File]::WriteAllText($repoJsonPath, $repoJson, $utf8NoBom)
-Write-Host "[publish] 已更新 repo.json (AssemblyVersion=$curVersion, LastUpdate=$unixNow)" -ForegroundColor Green
+Write-Host "[publish] 已更新 repo.json（GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion)）" -ForegroundColor Green
 
-# 5. 可选自动提交并推送
 if ($Push) {
     git add -A
-    git commit -m "Release GPoseCam v$curVersion"
-    git push -u origin main
+    git commit -m "Update plugins: GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion)"
+    git push origin main
     Write-Host "[publish] 已推送到 GitHub！" -ForegroundColor Green
 } else {
     Write-Host ""
     Write-Host "下一步执行以下命令发布到 GitHub：" -ForegroundColor Yellow
     Write-Host "  git add -A"
-    Write-Host "  git commit -m `"Release GPoseCam v$curVersion`""
-    Write-Host "  git push -u origin main"
-    Write-Host "（或下次直接运行 .\publish.ps1 -Version `"1.1.1.0`" -Push）"
+    Write-Host "  git commit -m `"Update plugins`""
+    Write-Host "  git push origin main"
+    Write-Host "（或下次直接运行 .\publish.ps1 -GPoseCamVersion `"1.1.1.0`" -AutoRollVersion `"1.0.1.0`" -Push）"
 }

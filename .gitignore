@@ -5,3 +5,4 @@ dist/
 *.user
 *.zip
 !plugins/GPoseCam/latest.zip
+!plugins/AutoRoll/latest.zip
