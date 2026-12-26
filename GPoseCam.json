@@ -1,17 +1,17 @@
 {
-  "Author": "Senchi-2020",
-  "Name": "GPoseCam",
-  "InternalName": "GPoseCam",
-  "AssemblyVersion": "1.1.0.0",
-  "Description": "FF14 GPose 多轨关键帧运镜插件：CSP 风格可视化帧时间轴、Brio V3 IPC 姿势与位移联动、多曲线插值、跟踪镜头、镜头摇晃、变焦效果、倒计时隐窗录屏与 JSON 方案分享。",
-  "Punchline": "GPose 多轨帧时间轴运镜工具（支持 Brio 联动/跟踪/摇晃/变焦）",
-  "ApplicableVersion": "any",
-  "DalamudApiLevel": 15,
-  "Tags": [
-    "gpose",
-    "camera",
-    "cinematic",
-    "brio",
-    "utility"
-  ]
+    "Author":  "Senchi-2020",
+    "Name":  "GPoseCam",
+    "InternalName":  "GPoseCam",
+    "AssemblyVersion":  "1.1.1.0",
+    "Description":  "FF14 GPose 多轨关键帧运镜插件：CSP 风格可视化帧时间轴、Brio V3 IPC 姿势与位移联动、多曲线插值、跟踪镜头、镜头摇晃、变焦效果、倒计时隐窗录屏与 JSON 方案分享。",
+    "Punchline":  "GPose 多轨帧时间轴运镜工具（支持 Brio 联动/跟踪/摇晃/变焦）",
+    "ApplicableVersion":  "any",
+    "DalamudApiLevel":  15,
+    "Tags":  [
+                 "gpose",
+                 "camera",
+                 "cinematic",
+                 "brio",
+                 "utility"
+             ]
 }

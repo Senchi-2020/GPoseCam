@@ -689,7 +689,7 @@ public sealed class MainWindow : Window
         }
 
         bool hideUi = track.HideUiDuringPlayback;
-        if (ImGui.Checkbox("倒计时与播放期间自动隐藏本插件窗口（方便 OBS 录屏）", ref hideUi))
+        if (ImGui.Checkbox("点击「录屏开拍」时自动隐藏本插件窗口（方便 OBS 录屏）", ref hideUi))
         {
             track.HideUiDuringPlayback = hideUi;
             _plugin.SaveConfig();

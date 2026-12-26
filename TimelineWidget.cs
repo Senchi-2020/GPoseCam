@@ -66,18 +66,27 @@ public sealed class TimelineWidget
         if (!isPlaying)
         {
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.18f, 0.58f, 0.30f, 1f));
-            if (ImGui.SmallButton(track.CountdownSeconds > 0.05f ? $"▶ 开拍({track.CountdownSeconds:0.#}s)" : "▶ 播放"))
-                _engine.Play(useCountdown: true);
+            if (ImGui.SmallButton("播放预览"))
+                _engine.Play(useCountdown: false, hideUi: false);
             ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("立刻播放运镜，并保持插件窗口显示（方便调试与查看时间轴）");
 
             ImGui.SameLine();
-            if (ImGui.SmallButton("▶立刻"))
-                _engine.Play(useCountdown: false);
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.20f, 0.48f, 0.78f, 1f));
+            string recLabel = track.CountdownSeconds > 0.05f
+                ? $"录屏开拍({track.CountdownSeconds:0.#}s)"
+                : "录屏开拍";
+            if (ImGui.SmallButton(recLabel))
+                _engine.Play(useCountdown: true, hideUi: track.HideUiDuringPlayback);
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("按「拍片设置」倒计时并在播放期间自动隐藏插件窗口（方便 OBS 录屏）");
         }
         else
         {
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.75f, 0.48f, 0.12f, 1f));
-            if (ImGui.SmallButton("⏸ 暂停"))
+            if (ImGui.SmallButton("暂停"))
                 _engine.Pause();
             ImGui.PopStyleColor();
         }
@@ -88,7 +97,7 @@ public sealed class TimelineWidget
         ImGui.SameLine();
         if (ImGui.SmallButton(">>|")) _engine.SeekFrame(track.TotalFrames, lockPreview: true);
         ImGui.SameLine();
-        if (ImGui.SmallButton("■ 停")) _engine.Stop();
+        if (ImGui.SmallButton("停止")) _engine.Stop();
 
         ImGui.SameLine();
         bool loop = track.Loop;

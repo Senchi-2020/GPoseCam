@@ -34,6 +34,7 @@ public sealed unsafe class CameraEngine : IDisposable
     private double _lastClockSec;
     private Vector3 _smoothedTrackPos;
     private bool _hasSmoothedTrack;
+    private bool _hideUiForCurrentPlayback;
 
     public BrioBridge Brio => _brio;
     public PlaybackState State { get; private set; } = PlaybackState.Idle;
@@ -52,7 +53,7 @@ public sealed unsafe class CameraEngine : IDisposable
 
     public bool IsHookReady => _cameraUpdateHook != null;
     public bool ShouldHideUiNow =>
-        _config.CurrentTrack.HideUiDuringPlayback &&
+        _hideUiForCurrentPlayback &&
         (State == PlaybackState.Playing || State == PlaybackState.Countdown);
 
     public string StatusText { get; private set; } = "等待进入 GPose";
@@ -180,6 +181,7 @@ public sealed unsafe class CameraEngine : IDisposable
                     ApplyBrioIfActive(track, forceReapply: false);
                     State = PlaybackState.Idle;
                     IsPreviewLocked = false;
+                    _hideUiForCurrentPlayback = false;
                     StatusText = "播放完成";
                     return;
                 }
@@ -228,7 +230,7 @@ public sealed unsafe class CameraEngine : IDisposable
         return (hasCam || hasBrio) && track.TotalFrames > 0;
     }
 
-    public void Play(bool useCountdown = true)
+    public void Play(bool useCountdown = true, bool? hideUi = null)
     {
         var track = _config.CurrentTrack;
         if (!CanPlay())
@@ -240,6 +242,7 @@ public sealed unsafe class CameraEngine : IDisposable
 
         IsPreviewLocked = true;
         _hasSmoothedTrack = false;
+        _hideUiForCurrentPlayback = hideUi ?? track.HideUiDuringPlayback;
         _brio.ResetAppliedState();
 
         if (track.Brio.Enabled && track.Brio.AutoFreezeOnPlay)
@@ -265,6 +268,7 @@ public sealed unsafe class CameraEngine : IDisposable
         {
             State = PlaybackState.Paused;
             CountdownRemaining = 0f;
+            _hideUiForCurrentPlayback = false;
             StatusText = $"已暂停在第 {CurrentFrame:0} 帧";
         }
     }
@@ -275,6 +279,7 @@ public sealed unsafe class CameraEngine : IDisposable
         CountdownRemaining = 0f;
         IsPreviewLocked = false;
         _hasSmoothedTrack = false;
+        _hideUiForCurrentPlayback = false;
         _brio.ResetAppliedState();
     }
 
