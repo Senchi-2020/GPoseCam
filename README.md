@@ -1,2 +1,33 @@
-# GPoseCam
-Final Fantasy XIV GPose camera plugin
+# GPoseCam（FF14 GPose 多轨运镜插件）
+
+适用版本：**国服卫月（Dalamud API 15）**
+
+## 卫月第三方插件库订阅地址
+
+将下面链接添加到卫月设置中，以后即可一键安装与自动更新：
+
+```text
+https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/repo.json
+```
+
+### 添加步骤
+1. 游戏内输入 `/xlsettings` 打开卫月设置。
+2. 切换到 **「测试性功能 / Experimental」** → 找到 **「自定义插件库 / Custom Plugin Repositories」**。
+3. 粘贴上面的 `repo.json` 链接，点击 **「+」** 添加并 **保存**。
+4. 输入 `/xlplugins` → 搜索 **GPoseCam** → 点击安装并启用。
+
+> 提示：如果之前通过「开发者插件位置」手动加载过旧版，建议先移除旧的开发者路径，避免同时出现两个 GPoseCam。
+
+## 主要功能
+- **CSP 风格可视化多轨时间轴**：双行刻度尺（秒 + 帧号）、红线游标拖动预览、镜头菱形关键帧与 Brio 赛璐珞格、直接拖拽改帧号、右键快捷打帧/删帧、缩放与横向滚动。
+- **Brio V3 IPC 联动（可选）**：支持记录角色骨骼姿势（按帧定格切换）与模型位移/旋转/缩放（平滑插值）；未安装 Brio 也可正常使用镜头轨道。
+- **一键运镜模板**：180°/360° 环绕、希区柯克变焦（Dolly Zoom）、缓慢推近/拉远。
+- **特效增强**：跟踪镜头、手持摇晃/震动、动态变焦脉冲，支持不跑时间轴的实时特效预览。
+- **录屏与分享**：倒计时开拍并在播放期间自动隐藏插件窗口（方便 OBS 录屏）；支持本地 JSON 方案管理与剪贴板一键分享。
+
+## 游戏内指令
+- `/gcam` 或 `/gposecam`：打开 / 关闭运镜时间轴悬浮窗
+- `/gcam add`：在镜头轨道末尾快速记录当前镜头为关键帧
+- `/gcam addpose`：在当前时间轴帧记录 Brio 角色姿势与位移
+- `/gcam play` / `/gcam pause` / `/gcam stop`：播放 / 暂停 / 停止并释放镜头
+- `/gcam frame <帧号>`：跳转预览指定帧

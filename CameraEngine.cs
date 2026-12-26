@@ -1,0 +1,753 @@
+using System;
+using System.Diagnostics;
+using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Hooking;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using GameCamera = FFXIVClientStructs.FFXIV.Client.Game.Camera;
+
+namespace GPoseCam;
+
+public enum PlaybackState
+{
+    Idle = 0,
+    Countdown = 1,
+    Playing = 2,
+    Paused = 3,
+}
+
+public sealed unsafe class CameraEngine : IDisposable
+{
+    private delegate void CameraUpdateDelegate(GameCamera* camera);
+
+    private readonly Configuration _config;
+    private readonly IGameInteropProvider _interop;
+    private readonly IClientState _clientState;
+    private readonly ITargetManager _targetManager;
+    private readonly IObjectTable _objectTable;
+    private readonly IPluginLog _log;
+    private readonly BrioBridge _brio;
+
+    private Hook<CameraUpdateDelegate>? _cameraUpdateHook;
+    private readonly Stopwatch _clock = new();
+    private double _lastClockSec;
+    private Vector3 _smoothedTrackPos;
+    private bool _hasSmoothedTrack;
+
+    public BrioBridge Brio => _brio;
+    public PlaybackState State { get; private set; } = PlaybackState.Idle;
+    public float CurrentFrame { get; private set; } = 0f;
+    public float CountdownRemaining { get; private set; } = 0f;
+
+    /// <summary>
+    /// 拖动时间轴或开启预览时接管镜头；释放后归还 GPose 鼠标操作
+    /// </summary>
+    public bool IsPreviewLocked { get; set; } = false;
+
+    /// <summary>
+    /// 即使没有关键帧，也可以单独开启「实时特效预览」（用于只用跟踪镜头/手持摇晃/变焦）
+    /// </summary>
+    public bool LiveEffectsOnly { get; set; } = false;
+
+    public bool IsHookReady => _cameraUpdateHook != null;
+    public bool ShouldHideUiNow =>
+        _config.CurrentTrack.HideUiDuringPlayback &&
+        (State == PlaybackState.Playing || State == PlaybackState.Countdown);
+
+    public string StatusText { get; private set; } = "等待进入 GPose";
+
+    public CameraEngine(
+        Configuration config,
+        IGameInteropProvider interop,
+        IClientState clientState,
+        ITargetManager targetManager,
+        IObjectTable objectTable,
+        IPluginLog log,
+        BrioBridge brio)
+    {
+        _config = config;
+        _interop = interop;
+        _clientState = clientState;
+        _targetManager = targetManager;
+        _objectTable = objectTable;
+        _log = log;
+        _brio = brio;
+
+        _clock.Start();
+        _lastClockSec = _clock.Elapsed.TotalSeconds;
+        TryInstallHook();
+    }
+
+    public IGameObject? GetActiveActor()
+        => _targetManager.GPoseTarget ?? _targetManager.Target ?? _objectTable.LocalPlayer;
+
+    public void TryInstallHook()
+    {
+        if (_cameraUpdateHook != null)
+            return;
+
+        var mgr = CameraManager.Instance();
+        if (mgr == null)
+            return;
+
+        var cam = mgr->GetActiveCamera();
+        if (cam == null || cam->VirtualTable == null)
+            return;
+
+        var updatePtr = (nint)cam->VirtualTable->Update;
+        if (updatePtr == nint.Zero)
+            return;
+
+        try
+        {
+            _cameraUpdateHook = _interop.HookFromAddress<CameraUpdateDelegate>(updatePtr, OnCameraUpdate);
+            _cameraUpdateHook.Enable();
+            _log.Information($"[GPoseCam] 已成功 Hook Camera.Update: 0x{updatePtr:X}");
+            StatusText = "镜头引擎已就绪";
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "[GPoseCam] Hook Camera.Update 失败");
+            StatusText = $"Hook 失败: {ex.Message}";
+        }
+    }
+
+    public void OnFrameworkUpdate()
+    {
+        if (_cameraUpdateHook == null)
+            TryInstallHook();
+
+        double nowSec = _clock.Elapsed.TotalSeconds;
+        float dt = (float)Math.Clamp(nowSec - _lastClockSec, 0.0, 0.1);
+        _lastClockSec = nowSec;
+
+        if (!_clientState.IsGPosing)
+        {
+            if (State != PlaybackState.Idle || IsPreviewLocked || LiveEffectsOnly)
+            {
+                Stop();
+                IsPreviewLocked = false;
+                LiveEffectsOnly = false;
+            }
+            StatusText = "未在 GPose 中";
+            return;
+        }
+
+        var track = _config.CurrentTrack;
+
+        if (State == PlaybackState.Countdown)
+        {
+            CountdownRemaining -= dt;
+            if (CountdownRemaining <= 0f)
+            {
+                CountdownRemaining = 0f;
+                State = PlaybackState.Playing;
+                _hasSmoothedTrack = false;
+                _brio.ResetAppliedState();
+                StatusText = "正在播放运镜...";
+            }
+            else
+            {
+                StatusText = $"倒计时开拍: {CountdownRemaining:0.0}s";
+            }
+        }
+        else if (State == PlaybackState.Playing)
+        {
+            int total = track.TotalFrames;
+            bool hasPlayableCam = track.CameraTrackEnabled && track.Keyframes.Count >= 2;
+            bool hasPlayableBrio = track.Brio.Enabled && track.BrioKeyframes.Count >= 2;
+            if (total <= 0 || (!hasPlayableCam && !hasPlayableBrio))
+            {
+                Stop();
+                return;
+            }
+
+            float fps = Math.Clamp(track.Fps, 1f, 240f);
+            CurrentFrame += dt * fps;
+
+            if (CurrentFrame >= total)
+            {
+                if (track.Loop)
+                {
+                    CurrentFrame %= total;
+                    _brio.ResetAppliedState();
+                }
+                else
+                {
+                    CurrentFrame = total;
+                    // 最后一帧先应用一次 Brio 动作/位移
+                    ApplyBrioIfActive(track, forceReapply: false);
+                    State = PlaybackState.Idle;
+                    IsPreviewLocked = false;
+                    StatusText = "播放完成";
+                    return;
+                }
+            }
+            else
+            {
+                StatusText = $"播放中 {CurrentFrame:0.0} / {total} 帧";
+            }
+        }
+        else if (IsPreviewLocked)
+        {
+            StatusText = $"预览锁定第 {CurrentFrame:0} 帧（点击释放镜头恢复手动）";
+        }
+        else if (LiveEffectsOnly)
+        {
+            StatusText = "实时特效模式（跟踪/摇晃/变焦生效中）";
+        }
+        else
+        {
+            StatusText = "GPose 就绪（自由控制中）";
+        }
+
+        // 联动 Brio 姿势与模型位移/旋转/缩放
+        if (State == PlaybackState.Playing || State == PlaybackState.Paused || IsPreviewLocked)
+        {
+            ApplyBrioIfActive(track, forceReapply: false);
+        }
+    }
+
+    private void ApplyBrioIfActive(CameraTrack track, bool forceReapply)
+    {
+        if (!_clientState.IsGPosing || !track.Brio.Enabled || track.BrioKeyframes.Count == 0)
+            return;
+
+        _brio.ApplyAtFrame(track, GetActiveActor(), CurrentFrame, forceReapply);
+    }
+
+    public bool CanPlay()
+    {
+        if (!_clientState.IsGPosing)
+            return false;
+
+        var track = _config.CurrentTrack;
+        bool hasCam = track.CameraTrackEnabled && track.Keyframes.Count >= 2;
+        bool hasBrio = track.Brio.Enabled && track.BrioKeyframes.Count >= 2;
+        return (hasCam || hasBrio) && track.TotalFrames > 0;
+    }
+
+    public void Play(bool useCountdown = true)
+    {
+        var track = _config.CurrentTrack;
+        if (!CanPlay())
+            return;
+
+        track.SortKeyframes();
+        if (CurrentFrame >= track.TotalFrames)
+            CurrentFrame = 0f;
+
+        IsPreviewLocked = true;
+        _hasSmoothedTrack = false;
+        _brio.ResetAppliedState();
+
+        if (track.Brio.Enabled && track.Brio.AutoFreezeOnPlay)
+        {
+            _brio.FreezeActor(GetActiveActor());
+        }
+
+        if (useCountdown && track.CountdownSeconds > 0.05f)
+        {
+            CountdownRemaining = track.CountdownSeconds;
+            State = PlaybackState.Countdown;
+        }
+        else
+        {
+            CountdownRemaining = 0f;
+            State = PlaybackState.Playing;
+        }
+    }
+
+    public void Pause()
+    {
+        if (State == PlaybackState.Playing || State == PlaybackState.Countdown)
+        {
+            State = PlaybackState.Paused;
+            CountdownRemaining = 0f;
+            StatusText = $"已暂停在第 {CurrentFrame:0} 帧";
+        }
+    }
+
+    public void Stop()
+    {
+        State = PlaybackState.Idle;
+        CountdownRemaining = 0f;
+        IsPreviewLocked = false;
+        _hasSmoothedTrack = false;
+        _brio.ResetAppliedState();
+    }
+
+    public void SeekFrame(float frame, bool lockPreview = true, bool forceReapplyBrio = false)
+    {
+        var track = _config.CurrentTrack;
+        int maxFrame = Math.Max(0, track.EffectiveTimelineLength);
+        CurrentFrame = Math.Clamp(frame, 0f, maxFrame);
+        _brio.ResetAppliedState();
+
+        bool hasAnyFrame = (track.CameraTrackEnabled && track.Keyframes.Count > 0)
+                        || (track.Brio.Enabled && track.BrioKeyframes.Count > 0);
+        if (lockPreview && hasAnyFrame && _clientState.IsGPosing)
+            IsPreviewLocked = true;
+
+        ApplyBrioIfActive(track, forceReapply: forceReapplyBrio);
+    }
+
+    public CameraKeyframe? CaptureCurrentCamera(int frame, string note = "")
+    {
+        var mgr = CameraManager.Instance();
+        if (mgr == null)
+            return null;
+
+        var cam = mgr->GetActiveCamera();
+        if (cam == null)
+            return null;
+
+        var pos = cam->SceneCamera.Position;
+        var lookAt = cam->SceneCamera.LookAtVector;
+        var up = cam->SceneCamera.Vector_1;
+        float fov = cam->FoV;
+        if (fov <= 0.01f && cam->SceneCamera.RenderCamera != null)
+            fov = cam->SceneCamera.RenderCamera->FoV;
+        if (fov <= 0.01f)
+            fov = 0.78f;
+
+        float rollDeg = ExtractRollDegrees(pos, lookAt, up);
+        return new CameraKeyframe
+        {
+            Frame = Math.Max(0, frame),
+            Position = pos,
+            LookAt = lookAt,
+            RollDegrees = rollDeg,
+            FoVRadians = fov,
+            Easing = EasingType.EaseInOut,
+            Note = note,
+        };
+    }
+
+    public BrioPoseKeyframe? CaptureBrioKeyframe(int frame, string note = "")
+    {
+        var actor = GetActiveActor();
+        if (actor == null)
+            return null;
+
+        return _brio.CaptureKeyframe(actor, frame, note);
+    }
+
+    public void GenerateOrbitTemplate(float degrees, int totalFrames, int keyframeCount = 5)
+    {
+        var current = CaptureCurrentCamera(0);
+        if (current == null)
+            return;
+
+        var track = _config.CurrentTrack;
+        track.Keyframes.Clear();
+
+        Vector3 center = TryGetTrackingTargetPosition(out var targetPos) ? targetPos : current.LookAt;
+        Vector3 offset = current.Position - center;
+        float radius = new Vector2(offset.X, offset.Z).Length();
+        if (radius < 0.2f) radius = 2.5f;
+        float startAngle = MathF.Atan2(offset.Z, offset.X);
+        float height = offset.Y;
+        float totalRad = degrees * (MathF.PI / 180f);
+
+        keyframeCount = Math.Clamp(keyframeCount, 3, 16);
+        for (int i = 0; i < keyframeCount; i++)
+        {
+            float t = i / (float)(keyframeCount - 1);
+            float ang = startAngle + totalRad * t;
+            var pos = center + new Vector3(MathF.Cos(ang) * radius, height, MathF.Sin(ang) * radius);
+            track.Keyframes.Add(new CameraKeyframe
+            {
+                Frame = (int)MathF.Round(totalFrames * t),
+                Position = pos,
+                LookAt = center,
+                RollDegrees = current.RollDegrees,
+                FoVRadians = current.FoVRadians,
+                Easing = EasingType.Linear,
+                Note = $"环绕 {i + 1}/{keyframeCount}",
+            });
+        }
+
+        track.CameraTrackEnabled = true;
+        track.UseCatmullRomPath = true;
+        track.SortKeyframes();
+        CurrentFrame = 0;
+    }
+
+    public void GenerateDollyZoomTemplate(int totalFrames, float zoomFactor = 0.45f)
+    {
+        var current = CaptureCurrentCamera(0);
+        if (current == null)
+            return;
+
+        var track = _config.CurrentTrack;
+        track.Keyframes.Clear();
+
+        Vector3 target = TryGetTrackingTargetPosition(out var targetPos) ? targetPos : current.LookAt;
+        Vector3 dir = current.Position - target;
+        float dist0 = dir.Length();
+        if (dist0 < 0.2f)
+        {
+            dir = new Vector3(0, 0, 2.5f);
+            dist0 = 2.5f;
+        }
+        Vector3 dirNorm = Vector3.Normalize(dir);
+
+        // 希区柯克变焦：保持 tan(fov/2) * distance 恒定
+        float fov0 = Math.Clamp(current.FoVRadians, 0.2f, 1.8f);
+        float fov1 = Math.Clamp(fov0 * zoomFactor, 0.12f, 1.7f);
+        float dist1 = dist0 * (MathF.Tan(fov0 * 0.5f) / MathF.Tan(fov1 * 0.5f));
+        dist1 = Math.Clamp(dist1, 0.5f, 35f);
+
+        track.Keyframes.Add(new CameraKeyframe
+        {
+            Frame = 0,
+            Position = current.Position,
+            LookAt = target,
+            RollDegrees = current.RollDegrees,
+            FoVRadians = fov0,
+            Easing = EasingType.EaseInOut,
+            Note = "希区柯克-起",
+        });
+
+        track.Keyframes.Add(new CameraKeyframe
+        {
+            Frame = Math.Max(10, totalFrames),
+            Position = target + dirNorm * dist1,
+            LookAt = target,
+            RollDegrees = current.RollDegrees,
+            FoVRadians = fov1,
+            Easing = EasingType.EaseInOut,
+            Note = "希区柯克-终",
+        });
+
+        track.CameraTrackEnabled = true;
+        track.UseCatmullRomPath = false;
+        track.SortKeyframes();
+        CurrentFrame = 0;
+    }
+
+    public void GeneratePushInTemplate(int totalFrames, float moveRatio = 0.5f)
+    {
+        var current = CaptureCurrentCamera(0);
+        if (current == null)
+            return;
+
+        var track = _config.CurrentTrack;
+        track.Keyframes.Clear();
+
+        Vector3 target = TryGetTrackingTargetPosition(out var targetPos) ? targetPos : current.LookAt;
+        Vector3 endPos = Vector3.Lerp(current.Position, target, Math.Clamp(moveRatio, -1.5f, 0.85f));
+
+        track.Keyframes.Add(new CameraKeyframe
+        {
+            Frame = 0,
+            Position = current.Position,
+            LookAt = target,
+            RollDegrees = current.RollDegrees,
+            FoVRadians = current.FoVRadians,
+            Easing = EasingType.EaseInOut,
+            Note = "推拉-起",
+        });
+
+        track.Keyframes.Add(new CameraKeyframe
+        {
+            Frame = Math.Max(10, totalFrames),
+            Position = endPos,
+            LookAt = target,
+            RollDegrees = current.RollDegrees,
+            FoVRadians = current.FoVRadians,
+            Easing = EasingType.EaseInOut,
+            Note = "推拉-终",
+        });
+
+        track.CameraTrackEnabled = true;
+        track.SortKeyframes();
+        CurrentFrame = 0;
+    }
+
+    private void OnCameraUpdate(GameCamera* camera)
+    {
+        _cameraUpdateHook!.Original(camera);
+
+        if (!_clientState.IsGPosing || camera == null)
+            return;
+
+        var mgr = CameraManager.Instance();
+        if (mgr == null || mgr->GetActiveCamera() != camera)
+            return;
+
+        var track = _config.CurrentTrack;
+        bool controlByTimeline = (State == PlaybackState.Playing || State == PlaybackState.Countdown || State == PlaybackState.Paused || IsPreviewLocked)
+                                 && track.CameraTrackEnabled
+                                 && track.Keyframes.Count > 0;
+
+        if (!controlByTimeline && !LiveEffectsOnly)
+            return;
+
+        Vector3 pos;
+        Vector3 lookAt;
+        float rollDeg;
+        float fov;
+        float effectTimeSec;
+
+        if (controlByTimeline)
+        {
+            EvaluateTrackAtFrame(track, CurrentFrame, out pos, out lookAt, out rollDeg, out fov);
+            float fps = Math.Clamp(track.Fps, 1f, 240f);
+            effectTimeSec = CurrentFrame / fps;
+        }
+        else
+        {
+            pos = camera->SceneCamera.Position;
+            lookAt = camera->SceneCamera.LookAtVector;
+            rollDeg = ExtractRollDegrees(pos, lookAt, camera->SceneCamera.Vector_1);
+            fov = camera->FoV > 0.01f ? camera->FoV : 0.78f;
+            effectTimeSec = (float)_clock.Elapsed.TotalSeconds;
+        }
+
+        // 1. 跟踪镜头（Target Tracking）
+        if (track.Tracking.Enabled && TryGetTrackingTargetPosition(out var targetPos))
+        {
+            if (!_hasSmoothedTrack || track.Tracking.Smoothness <= 0.001f || State != PlaybackState.Playing)
+            {
+                _smoothedTrackPos = targetPos;
+                _hasSmoothedTrack = true;
+            }
+            else
+            {
+                float alpha = 1f - MathF.Exp(-(1f / 60f) / Math.Max(0.01f, track.Tracking.Smoothness));
+                _smoothedTrackPos = Vector3.Lerp(_smoothedTrackPos, targetPos, Math.Clamp(alpha, 0.01f, 1f));
+            }
+            lookAt = _smoothedTrackPos;
+        }
+
+        // 2. 变焦脉冲效果（Zoom Effect）
+        if (track.ZoomEffect.PulseEnabled)
+        {
+            float ampRad = track.ZoomEffect.PulseAmplitudeDeg * (MathF.PI / 180f);
+            fov += MathF.Sin(effectTimeSec * track.ZoomEffect.PulseFrequency * MathF.Tau) * ampRad;
+        }
+
+        // 3. 镜头摇晃（Camera Shake）
+        if (track.Shake.Enabled)
+        {
+            ApplyCameraShake(track.Shake, effectTimeSec, ref pos, ref lookAt, ref rollDeg);
+        }
+
+        fov = Math.Clamp(fov, 0.08f, 2.3f);
+        var up = BuildUpVector(pos, lookAt, rollDeg);
+
+        camera->SceneCamera.Position = pos;
+        camera->SceneCamera.LookAtVector = lookAt;
+        camera->SceneCamera.Vector_1 = up;
+        camera->FoV = fov;
+        camera->SceneCamera.ViewMatrix = Matrix4x4.CreateLookAt(pos, lookAt, up);
+
+        if (camera->SceneCamera.RenderCamera != null)
+        {
+            camera->SceneCamera.RenderCamera->FoV = fov;
+            camera->SceneCamera.RenderCamera->FoV_2 = fov;
+        }
+
+        camera->SceneCamera.UpdateRender();
+    }
+
+    private static void EvaluateTrackAtFrame(
+        CameraTrack track,
+        float frame,
+        out Vector3 pos,
+        out Vector3 lookAt,
+        out float rollDeg,
+        out float fov)
+    {
+        var kfs = track.Keyframes;
+        if (kfs.Count == 1 || frame <= kfs[0].Frame)
+        {
+            pos = kfs[0].Position;
+            lookAt = kfs[0].LookAt;
+            rollDeg = kfs[0].RollDegrees;
+            fov = kfs[0].FoVRadians;
+            return;
+        }
+
+        if (frame >= kfs[^1].Frame)
+        {
+            var last = kfs[^1];
+            pos = last.Position;
+            lookAt = last.LookAt;
+            rollDeg = last.RollDegrees;
+            fov = last.FoVRadians;
+            return;
+        }
+
+        int idx = 0;
+        for (int i = 0; i < kfs.Count - 1; i++)
+        {
+            if (frame >= kfs[i].Frame && frame <= kfs[i + 1].Frame)
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        var k1 = kfs[idx];
+        var k2 = kfs[idx + 1];
+        float span = Math.Max(0.0001f, k2.Frame - k1.Frame);
+        float t = Math.Clamp((frame - k1.Frame) / span, 0f, 1f);
+        float u = ApplyEasing(t, k1.Easing);
+
+        if (track.UseCatmullRomPath && kfs.Count >= 3)
+        {
+            var k0 = kfs[Math.Max(0, idx - 1)];
+            var k3 = kfs[Math.Min(kfs.Count - 1, idx + 2)];
+            pos = CatmullRom(k0.Position, k1.Position, k2.Position, k3.Position, u);
+            lookAt = CatmullRom(k0.LookAt, k1.LookAt, k2.LookAt, k3.LookAt, u);
+        }
+        else
+        {
+            pos = Vector3.Lerp(k1.Position, k2.Position, u);
+            lookAt = Vector3.Lerp(k1.LookAt, k2.LookAt, u);
+        }
+
+        rollDeg = LerpAngleDeg(k1.RollDegrees, k2.RollDegrees, u);
+        fov = k1.FoVRadians + (k2.FoVRadians - k1.FoVRadians) * u;
+    }
+
+    private bool TryGetTrackingTargetPosition(out Vector3 targetPos)
+    {
+        var tracking = _config.CurrentTrack.Tracking;
+        switch (tracking.Source)
+        {
+            case TrackingSource.GPoseTarget:
+                var gTarget = _targetManager.GPoseTarget ?? _targetManager.Target ?? _objectTable.LocalPlayer;
+                if (gTarget != null)
+                {
+                    targetPos = gTarget.Position + tracking.Offset;
+                    return true;
+                }
+                break;
+
+            case TrackingSource.LocalPlayer:
+                var lp = _objectTable.LocalPlayer;
+                if (lp != null)
+                {
+                    targetPos = lp.Position + tracking.Offset;
+                    return true;
+                }
+                break;
+
+            case TrackingSource.FixedPoint:
+                targetPos = tracking.FixedTargetPoint + tracking.Offset;
+                return true;
+        }
+
+        targetPos = Vector3.Zero;
+        return false;
+    }
+
+    private static void ApplyCameraShake(ShakeSettings shake, float timeSec, ref Vector3 pos, ref Vector3 lookAt, ref float rollDeg)
+    {
+        float f = Math.Max(0.05f, shake.Frequency);
+        float s = shake.Seed * 1.37f;
+
+        float nx = MultiSine(timeSec * f, s + 0.1f);
+        float ny = MultiSine(timeSec * f, s + 17.3f);
+        float nz = MultiSine(timeSec * f, s + 31.7f);
+        float nr = MultiSine(timeSec * f * 0.85f, s + 53.9f);
+
+        Vector3 forward = lookAt - pos;
+        float dist = forward.Length();
+        if (dist < 0.001f) return;
+        forward /= dist;
+
+        Vector3 worldUp = MathF.Abs(Vector3.Dot(forward, Vector3.UnitY)) > 0.99f ? Vector3.UnitZ : Vector3.UnitY;
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, worldUp));
+        Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
+
+        // 位置抖动（局部右/上/前）
+        Vector3 posDelta = (right * nx + up * ny + forward * (nz * 0.4f)) * shake.PositionAmplitude;
+        pos += posDelta;
+
+        // 视角微晃 + 滚转微晃
+        float rotAmpRad = shake.RotationAmplitudeDeg * (MathF.PI / 180f);
+        lookAt += (right * (nx * 0.7f) + up * (ny * 0.7f)) * (dist * MathF.Tan(rotAmpRad));
+        rollDeg += nr * shake.RotationAmplitudeDeg;
+    }
+
+    private static float MultiSine(float t, float phase)
+    {
+        return (MathF.Sin(t * MathF.Tau + phase) * 0.55f
+              + MathF.Sin(t * MathF.Tau * 2.17f + phase * 1.7f) * 0.30f
+              + MathF.Sin(t * MathF.Tau * 3.73f + phase * 2.9f) * 0.15f);
+    }
+
+    internal static float ApplyEasing(float t, EasingType easing) => easing switch
+    {
+        EasingType.Linear => t,
+        EasingType.EaseInOut => t * t * (3f - 2f * t),
+        EasingType.EaseIn => t * t,
+        EasingType.EaseOut => 1f - (1f - t) * (1f - t),
+        EasingType.CubicInOut => t < 0.5f ? 4f * t * t * t : 1f - MathF.Pow(-2f * t + 2f, 3f) * 0.5f,
+        _ => t,
+    };
+
+    private static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
+    {
+        float t2 = t * t;
+        float t3 = t2 * t;
+        return 0.5f * (
+            (2f * p1) +
+            (-p0 + p2) * t +
+            (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
+            (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+    }
+
+    private static float LerpAngleDeg(float a, float b, float t)
+    {
+        float diff = ((b - a + 180f) % 360f + 360f) % 360f - 180f;
+        return a + diff * t;
+    }
+
+    private static float ExtractRollDegrees(Vector3 pos, Vector3 lookAt, Vector3 up)
+    {
+        Vector3 forward = lookAt - pos;
+        if (forward.LengthSquared() < 1e-6f || up.LengthSquared() < 1e-6f)
+            return 0f;
+
+        forward = Vector3.Normalize(forward);
+        Vector3 worldUp = MathF.Abs(Vector3.Dot(forward, Vector3.UnitY)) > 0.995f ? Vector3.UnitZ : Vector3.UnitY;
+        Vector3 baseRight = Vector3.Normalize(Vector3.Cross(forward, worldUp));
+        Vector3 baseUp = Vector3.Normalize(Vector3.Cross(baseRight, forward));
+
+        Vector3 upProj = up - forward * Vector3.Dot(up, forward);
+        if (upProj.LengthSquared() < 1e-6f)
+            return 0f;
+
+        upProj = Vector3.Normalize(upProj);
+        float rollRad = MathF.Atan2(Vector3.Dot(upProj, baseRight), Vector3.Dot(upProj, baseUp));
+        return rollRad * (180f / MathF.PI);
+    }
+
+    private static Vector3 BuildUpVector(Vector3 pos, Vector3 lookAt, float rollDegrees)
+    {
+        Vector3 forward = lookAt - pos;
+        if (forward.LengthSquared() < 1e-6f)
+            return Vector3.UnitY;
+
+        forward = Vector3.Normalize(forward);
+        Vector3 worldUp = MathF.Abs(Vector3.Dot(forward, Vector3.UnitY)) > 0.995f ? Vector3.UnitZ : Vector3.UnitY;
+        Vector3 baseRight = Vector3.Normalize(Vector3.Cross(forward, worldUp));
+        Vector3 baseUp = Vector3.Normalize(Vector3.Cross(baseRight, forward));
+
+        float rollRad = rollDegrees * (MathF.PI / 180f);
+        return Vector3.Normalize(baseUp * MathF.Cos(rollRad) + baseRight * MathF.Sin(rollRad));
+    }
+
+    public void Dispose()
+    {
+        _cameraUpdateHook?.Dispose();
+        _cameraUpdateHook = null;
+    }
+}
