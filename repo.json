@@ -16,7 +16,7 @@
                      "brio",
                      "utility"
                  ],
-        "LastUpdate":  1798343468,
+        "LastUpdate":  1798344543,
         "DownloadLinkInstall":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/GPoseCam/latest.zip",
         "DownloadLinkUpdate":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/GPoseCam/latest.zip",
         "DownloadLinkTesting":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/GPoseCam/latest.zip"
@@ -25,7 +25,7 @@
         "Author":  "Senchi-2020",
         "Name":  "AutoRoll",
         "InternalName":  "AutoRoll",
-        "AssemblyVersion":  "1.0.1.0",
+        "AssemblyVersion":  "1.1.0.0",
         "Description":  "FF14 自动 Roll 点插件：支持全部需求/全部贪婪/全部放弃及自定义规则模式，提供悬浮窗与聊天指令控制。",
         "Punchline":  "自动需求/贪婪/放弃与自定义规则 Roll 点插件",
         "RepoUrl":  "https://github.com/Senchi-2020/GPoseCam",
@@ -36,7 +36,7 @@
                      "roll",
                      "utility"
                  ],
-        "LastUpdate":  1798343469,
+        "LastUpdate":  1798344545,
         "DownloadLinkInstall":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/AutoRoll/latest.zip",
         "DownloadLinkUpdate":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/AutoRoll/latest.zip",
         "DownloadLinkTesting":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/AutoRoll/latest.zip"
