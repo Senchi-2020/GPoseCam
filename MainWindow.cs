@@ -43,8 +43,8 @@ public sealed class MainWindow : Window
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(720, 560),
-            MaximumSize = new Vector2(1400, 1000),
+            MinimumSize = new Vector2(780, 620),
+            MaximumSize = new Vector2(1600, 1080),
         };
 
         RefreshPresets();
@@ -55,19 +55,34 @@ public sealed class MainWindow : Window
         _cachedPresets = _storage.ListPresetNames();
     }
 
+    public override void PreDraw()
+    {
+        UiTheme.PushWindowTheme();
+    }
+
+    public override void PostDraw()
+    {
+        UiTheme.PopWindowTheme();
+    }
+
     public override void Draw()
     {
         var track = _config.CurrentTrack;
 
         if (!_clientState.IsGPosing)
         {
-            ImGui.TextColored(new Vector4(1f, 0.78f, 0.25f, 1f), "提示：当前未在 GPose（集体动作）中。请输入 /gpose 进入拍照模式后再记录和播放运镜。");
-            ImGui.Separator();
+            ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.26f, 0.20f, 0.10f, 0.65f));
+            ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.76f, 0.56f, 0.18f, 0.85f));
+            ImGui.BeginChild("##NotGposeBanner", new Vector2(0, 30f), true, ImGuiWindowFlags.NoScrollbar);
+            ImGui.TextColored(new Vector4(1f, 0.84f, 0.42f, 1f), "提示：当前未在 GPose（集体动作）中，请输入 /gpose 进入拍照模式后再记录和播放运镜。");
+            ImGui.EndChild();
+            ImGui.PopStyleColor(2);
+            ImGui.Spacing();
         }
 
-        // CSP 风格可视化多轨时间轴
+        // CSP 风格可视化多轨时间轴 + 选中帧快捷参数条
         _timeline.Draw(track);
-        ImGui.Separator();
+        ImGui.Spacing();
 
         if (ImGui.BeginTabBar("##GPoseCamTabs"))
         {
@@ -109,10 +124,13 @@ public sealed class MainWindow : Window
     {
         ImGui.Spacing();
 
-        // 添加关键帧操作行
+        // 卡片 1：镜头关键帧列表
+        ImGui.BeginChild("##CamListCard", new Vector2(0, 210f), true);
+        UiTheme.DrawSectionHeader("镜头关键帧列表", UiTheme.AccentCyan);
+        ImGui.Spacing();
+
         ImGui.BeginDisabled(!_clientState.IsGPosing);
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.20f, 0.48f, 0.78f, 1f));
-        if (ImGui.Button("+ 在末尾添加关键帧", new Vector2(155, 28)))
+        if (UiTheme.PillToggleButton("+ 在末尾添加关键帧", true, UiTheme.AccentCyan, 26f))
         {
             int nextFrame = track.Keyframes.Count == 0 ? 0 : track.CameraTotalFrames + Math.Max(1, _stepFramesForAdd);
             var kf = _engine.CaptureCurrentCamera(nextFrame, $"关键帧 {track.Keyframes.Count + 1}");
@@ -120,14 +138,12 @@ public sealed class MainWindow : Window
             {
                 track.Keyframes.Add(kf);
                 track.SortKeyframes();
-                _timeline.SelectedCameraIndex = track.Keyframes.IndexOf(kf);
+                _timeline.SelectCamera(track.Keyframes.IndexOf(kf));
                 _plugin.SaveConfig();
             }
         }
-        ImGui.PopStyleColor();
-
         ImGui.SameLine();
-        if (ImGui.Button("+ 记录到当前时间轴帧", new Vector2(155, 28)))
+        if (ImGui.Button("+ 记录到当前时间轴帧", new Vector2(0, 26f)))
         {
             int targetFrame = Math.Max(0, (int)MathF.Round(_engine.CurrentFrame));
             var kf = _engine.CaptureCurrentCamera(targetFrame, $"第{targetFrame}帧");
@@ -137,43 +153,42 @@ public sealed class MainWindow : Window
                 if (existIdx >= 0) track.Keyframes[existIdx] = kf;
                 else track.Keyframes.Add(kf);
                 track.SortKeyframes();
-                _timeline.SelectedCameraIndex = track.Keyframes.IndexOf(kf);
+                _timeline.SelectCamera(track.Keyframes.IndexOf(kf));
                 _plugin.SaveConfig();
             }
         }
         ImGui.EndDisabled();
 
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(95);
+        ImGui.SetNextItemWidth(92f);
         if (ImGui.InputInt("默认间隔帧", ref _stepFramesForAdd, 10, 30))
             _stepFramesForAdd = Math.Clamp(_stepFramesForAdd, 1, 3600);
 
         ImGui.SameLine();
-        if (ImGui.Button("清空镜头帧"))
+        if (ImGui.Button("清空镜头帧", new Vector2(0, 26f)))
         {
             _engine.Stop();
             track.Keyframes.Clear();
-            _timeline.SelectedCameraIndex = -1;
+            _timeline.ClearSelectionIfTrack(SelectedTrackKind.Camera);
             _plugin.SaveConfig();
         }
 
         ImGui.Spacing();
 
-        // 关键帧表格
         if (track.Keyframes.Count == 0)
         {
-            ImGui.TextDisabled("还没有镜头关键帧。在 GPose 中摆好起始镜头后，点击「+ 在末尾添加关键帧」或右键点击时间轴打帧。");
+            ImGui.TextColored(UiTheme.TextMuted, "还没有镜头关键帧。在 GPose 中摆好起始镜头后，点击「+ 在末尾添加关键帧」或右键点击时间轴打帧。");
         }
         else if (ImGui.BeginTable("##KeyframesTable", 6,
-            ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY,
-            new Vector2(0, 185)))
+            ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY,
+            new Vector2(0, 0)))
         {
             ImGui.TableSetupColumn("帧号", ImGuiTableColumnFlags.WidthFixed, 68);
-            ImGui.TableSetupColumn("FOV(°)", ImGuiTableColumnFlags.WidthFixed, 65);
-            ImGui.TableSetupColumn("倾斜(°)", ImGuiTableColumnFlags.WidthFixed, 65);
-            ImGui.TableSetupColumn("到下帧缓动", ImGuiTableColumnFlags.WidthFixed, 125);
+            ImGui.TableSetupColumn("FOV(°)", ImGuiTableColumnFlags.WidthFixed, 68);
+            ImGui.TableSetupColumn("倾斜(°)", ImGuiTableColumnFlags.WidthFixed, 68);
+            ImGui.TableSetupColumn("到下帧缓动", ImGuiTableColumnFlags.WidthFixed, 128);
             ImGui.TableSetupColumn("备注", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, 130);
+            ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, 128);
             ImGui.TableHeadersRow();
 
             int removeIdx = -1;
@@ -184,8 +199,8 @@ public sealed class MainWindow : Window
                 var kf = track.Keyframes[i];
                 ImGui.PushID(i);
                 ImGui.TableNextRow();
-                if (i == _timeline.SelectedCameraIndex)
-                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(new Vector4(0.24f, 0.42f, 0.62f, 0.35f)));
+                if (i == _timeline.SelectedCameraIndex && _timeline.ActiveSelection == SelectedTrackKind.Camera)
+                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(new Vector4(0.18f, 0.44f, 0.68f, 0.32f)));
 
                 ImGui.TableSetColumnIndex(0);
                 int f = kf.Frame;
@@ -236,10 +251,10 @@ public sealed class MainWindow : Window
                 ImGui.TableSetColumnIndex(5);
                 if (ImGui.SmallButton("看"))
                 {
-                    _timeline.SelectedCameraIndex = i;
+                    _timeline.SelectCamera(i);
                     _engine.SeekFrame(kf.Frame, lockPreview: true);
                 }
-                ImGui.SameLine();
+                ImGui.SameLine(0f, 4f);
                 ImGui.BeginDisabled(!_clientState.IsGPosing);
                 if (ImGui.SmallButton("覆盖"))
                 {
@@ -252,7 +267,7 @@ public sealed class MainWindow : Window
                     }
                 }
                 ImGui.EndDisabled();
-                ImGui.SameLine();
+                ImGui.SameLine(0f, 4f);
                 if (ImGui.SmallButton("删"))
                     removeIdx = i;
 
@@ -262,7 +277,7 @@ public sealed class MainWindow : Window
             if (removeIdx >= 0)
             {
                 track.Keyframes.RemoveAt(removeIdx);
-                _timeline.SelectedCameraIndex = -1;
+                _timeline.ClearSelectionIfTrack(SelectedTrackKind.Camera);
                 _plugin.SaveConfig();
             }
             if (needSort)
@@ -270,46 +285,58 @@ public sealed class MainWindow : Window
 
             ImGui.EndTable();
         }
+        ImGui.EndChild();
 
-        // 一键运镜模板
         ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextColored(new Vector4(0.6f, 0.85f, 1f, 1f), "一键运镜模板（以当前镜头为起点自动生成关键帧）：");
-        ImGui.SetNextItemWidth(100);
-        if (ImGui.InputInt("模板总帧数", ref _templateFrames, 30, 60))
+
+        // 卡片 2：一键运镜模板
+        ImGui.BeginChild("##TemplateCard", new Vector2(0, 88f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("一键运镜模板（以当前镜头为起点自动生成关键帧）", UiTheme.AccentCyan);
+        ImGui.SameLine();
+        ImGui.TextDisabled("  总帧数:");
+        ImGui.SameLine(0f, 4f);
+        ImGui.SetNextItemWidth(78f);
+        if (ImGui.InputInt("##tplFrames", ref _templateFrames, 30, 60))
             _templateFrames = Math.Clamp(_templateFrames, 15, 3600);
 
+        ImGui.Spacing();
         ImGui.BeginDisabled(!_clientState.IsGPosing);
-        if (ImGui.Button("180° 环绕"))
+        if (ImGui.Button("180° 环绕", new Vector2(0, 26f)))
         {
             _engine.GenerateOrbitTemplate(180f, _templateFrames, 5);
+            _timeline.SelectCamera(0);
             _plugin.SaveConfig();
         }
         ImGui.SameLine();
-        if (ImGui.Button("360° 环绕"))
+        if (ImGui.Button("360° 环绕", new Vector2(0, 26f)))
         {
             _engine.GenerateOrbitTemplate(360f, _templateFrames, 9);
+            _timeline.SelectCamera(0);
             _plugin.SaveConfig();
         }
         ImGui.SameLine();
-        if (ImGui.Button("希区柯克变焦 (Dolly Zoom)"))
+        if (ImGui.Button("希区柯克变焦 (Dolly Zoom)", new Vector2(0, 26f)))
         {
             _engine.GenerateDollyZoomTemplate(_templateFrames, 0.45f);
+            _timeline.SelectCamera(0);
             _plugin.SaveConfig();
         }
         ImGui.SameLine();
-        if (ImGui.Button("缓慢推近"))
+        if (ImGui.Button("缓慢推近", new Vector2(0, 26f)))
         {
             _engine.GeneratePushInTemplate(_templateFrames, 0.45f);
+            _timeline.SelectCamera(0);
             _plugin.SaveConfig();
         }
         ImGui.SameLine();
-        if (ImGui.Button("缓慢拉远"))
+        if (ImGui.Button("缓慢拉远", new Vector2(0, 26f)))
         {
             _engine.GeneratePushInTemplate(_templateFrames, -0.7f);
+            _timeline.SelectCamera(0);
             _plugin.SaveConfig();
         }
         ImGui.EndDisabled();
+        ImGui.EndChild();
     }
 
     private void DrawBrioTab(CameraTrack track)
@@ -318,52 +345,59 @@ public sealed class MainWindow : Window
 
         bool avail = _engine.Brio.IsAvailable;
         var actor = _engine.GetActiveActor();
-        ImGui.TextColored(
-            avail ? new Vector4(0.4f, 0.95f, 0.52f, 1f) : new Vector4(1f, 0.72f, 0.30f, 1f),
-            $"Brio 状态：{_engine.Brio.StatusText}");
-        ImGui.SameLine();
-        ImGui.TextDisabled($"| 当前目标角色：{(actor != null ? actor.Name.ToString() : "无")}");
-
-        ImGui.Spacing();
         var bs = track.Brio;
 
+        // 卡片 1：状态与联动开关
+        ImGui.BeginChild("##BrioStatusCard", new Vector2(0, 102f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("Brio V3 IPC 联动控制", UiTheme.AccentPurple);
+        ImGui.SameLine();
+        ImGui.TextColored(
+            avail ? new Vector4(0.38f, 0.92f, 0.50f, 1f) : new Vector4(1f, 0.72f, 0.30f, 1f),
+            $"  · {_engine.Brio.StatusText}");
+        ImGui.SameLine();
+        ImGui.TextDisabled($"| 当前目标：{(actor != null ? actor.Name.ToString() : "无")}");
+
+        ImGui.Spacing();
         bool en = bs.Enabled;
-        if (ImGui.Checkbox("启用 Brio 动作轨道", ref en))
+        if (UiTheme.ToggleSwitch("##brEn", ref en, "启用 Brio 轨道"))
         {
             bs.Enabled = en;
             _engine.Brio.ResetAppliedState();
             _plugin.SaveConfig();
         }
-        ImGui.SameLine();
+        ImGui.SameLine(0f, 16f);
         bool ap = bs.ApplyPose;
-        if (ImGui.Checkbox("按帧切换骨骼姿势", ref ap))
+        if (UiTheme.ToggleSwitch("##brPose", ref ap, "按帧切换骨骼姿势"))
         {
             bs.ApplyPose = ap;
             _engine.Brio.ResetAppliedState();
             _plugin.SaveConfig();
         }
-        ImGui.SameLine();
+        ImGui.SameLine(0f, 16f);
         bool it = bs.InterpolateTransform;
-        if (ImGui.Checkbox("平滑插值角色位移/旋转/缩放", ref it))
+        if (UiTheme.ToggleSwitch("##brTf", ref it, "平滑插值位移/旋转/缩放"))
         {
             bs.InterpolateTransform = it;
             _plugin.SaveConfig();
         }
-        ImGui.SameLine();
+        ImGui.SameLine(0f, 16f);
         bool af = bs.AutoFreezeOnPlay;
-        if (ImGui.Checkbox("播放时自动冻结角色", ref af))
+        if (UiTheme.ToggleSwitch("##brFrz", ref af, "播放时自动冻结角色"))
         {
             bs.AutoFreezeOnPlay = af;
             _plugin.SaveConfig();
         }
 
-        ImGui.TextDisabled("说明：骨骼姿势按关键帧位置切换（类似逐帧动画定格），角色位置/旋转/缩放支持帧间平滑插值。");
+        ImGui.Spacing();
+        ImGui.TextColored(UiTheme.TextMuted, "说明：骨骼姿势按关键帧位置定格切换，角色位置/旋转/缩放支持帧间平滑插值。");
+        ImGui.EndChild();
+
         ImGui.Spacing();
 
-        // 记录按钮
+        // 卡片 2：动作帧列表
+        ImGui.BeginChild("##BrioListCard", new Vector2(0, 198f), true);
         ImGui.BeginDisabled(!_clientState.IsGPosing || !avail || actor == null);
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.54f, 0.34f, 0.76f, 1f));
-        if (ImGui.Button("+ 在末尾记录 Brio 姿势", new Vector2(165, 28)))
+        if (UiTheme.PillToggleButton("+ 在末尾记录 Brio 姿势", true, UiTheme.AccentPurple, 26f))
         {
             int nextFrame = track.BrioKeyframes.Count == 0 ? 0 : track.BrioTotalFrames + Math.Max(1, _brioStepFramesForAdd);
             var bk = _engine.CaptureBrioKeyframe(nextFrame, $"{track.BrioKeyframes.Count + 1}");
@@ -371,14 +405,12 @@ public sealed class MainWindow : Window
             {
                 track.BrioKeyframes.Add(bk);
                 track.SortKeyframes();
-                _timeline.SelectedBrioIndex = track.BrioKeyframes.IndexOf(bk);
+                _timeline.SelectBrio(track.BrioKeyframes.IndexOf(bk));
                 _plugin.SaveConfig();
             }
         }
-        ImGui.PopStyleColor();
-
         ImGui.SameLine();
-        if (ImGui.Button("+ 记录到当前时间轴帧", new Vector2(155, 28)))
+        if (ImGui.Button("+ 记录到当前时间轴帧", new Vector2(0, 26f)))
         {
             int targetFrame = Math.Max(0, (int)MathF.Round(_engine.CurrentFrame));
             var bk = _engine.CaptureBrioKeyframe(targetFrame, $"{track.BrioKeyframes.Count + 1}");
@@ -396,29 +428,29 @@ public sealed class MainWindow : Window
                     track.BrioKeyframes.Add(bk);
                 }
                 track.SortKeyframes();
-                _timeline.SelectedBrioIndex = track.BrioKeyframes.IndexOf(bk);
+                _timeline.SelectBrio(track.BrioKeyframes.IndexOf(bk));
                 _engine.Brio.ResetAppliedState();
                 _plugin.SaveConfig();
             }
         }
         ImGui.SameLine();
-        if (ImGui.SmallButton("冻结角色"))
+        if (ImGui.Button("冻结角色", new Vector2(0, 26f)))
             _engine.Brio.FreezeActor(actor);
         ImGui.SameLine();
-        if (ImGui.SmallButton("解冻角色"))
+        if (ImGui.Button("解冻角色", new Vector2(0, 26f)))
             _engine.Brio.UnFreezeActor(actor);
         ImGui.EndDisabled();
 
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(78);
+        ImGui.SetNextItemWidth(74f);
         if (ImGui.InputInt("间隔帧##brioStep", ref _brioStepFramesForAdd, 5, 15))
             _brioStepFramesForAdd = Math.Clamp(_brioStepFramesForAdd, 1, 3600);
 
         ImGui.SameLine();
-        if (ImGui.Button("清空动作轨"))
+        if (ImGui.Button("清空动作轨", new Vector2(0, 26f)))
         {
             track.BrioKeyframes.Clear();
-            _timeline.SelectedBrioIndex = -1;
+            _timeline.ClearSelectionIfTrack(SelectedTrackKind.Brio);
             _engine.Brio.ResetAppliedState();
             _plugin.SaveConfig();
         }
@@ -427,19 +459,17 @@ public sealed class MainWindow : Window
 
         if (track.BrioKeyframes.Count == 0)
         {
-            ImGui.TextDisabled("还没有 Brio 动作关键帧。在 Brio 中摆好动作后，点击上方按钮或右键点击时间轴记录。");
-            return;
+            ImGui.TextColored(UiTheme.TextMuted, "还没有 Brio 动作关键帧。在 Brio 中摆好动作后，点击上方按钮或右键点击时间轴记录。");
         }
-
-        if (ImGui.BeginTable("##BrioKeyframesTable", 5,
-            ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY,
-            new Vector2(0, 195)))
+        else if (ImGui.BeginTable("##BrioKeyframesTable", 5,
+            ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY,
+            new Vector2(0, 0)))
         {
             ImGui.TableSetupColumn("帧号", ImGuiTableColumnFlags.WidthFixed, 68);
             ImGui.TableSetupColumn("含位移", ImGuiTableColumnFlags.WidthFixed, 58);
             ImGui.TableSetupColumn("位移插值缓动", ImGuiTableColumnFlags.WidthFixed, 128);
             ImGui.TableSetupColumn("名称 / 备注（显示在格子上）", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, 130);
+            ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, 128);
             ImGui.TableHeadersRow();
 
             int removeIdx = -1;
@@ -450,7 +480,7 @@ public sealed class MainWindow : Window
                 var bk = track.BrioKeyframes[i];
                 ImGui.PushID(i + 10000);
                 ImGui.TableNextRow();
-                if (i == _timeline.SelectedBrioIndex)
+                if (i == _timeline.SelectedBrioIndex && _timeline.ActiveSelection == SelectedTrackKind.Brio)
                     ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(new Vector4(0.54f, 0.34f, 0.76f, 0.32f)));
 
                 ImGui.TableSetColumnIndex(0);
@@ -488,10 +518,10 @@ public sealed class MainWindow : Window
                 ImGui.TableSetColumnIndex(4);
                 if (ImGui.SmallButton("看"))
                 {
-                    _timeline.SelectedBrioIndex = i;
+                    _timeline.SelectBrio(i);
                     _engine.SeekFrame(bk.Frame, lockPreview: true, forceReapplyBrio: true);
                 }
-                ImGui.SameLine();
+                ImGui.SameLine(0f, 4f);
                 ImGui.BeginDisabled(!_clientState.IsGPosing || !avail || actor == null);
                 if (ImGui.SmallButton("覆盖"))
                 {
@@ -505,7 +535,7 @@ public sealed class MainWindow : Window
                     }
                 }
                 ImGui.EndDisabled();
-                ImGui.SameLine();
+                ImGui.SameLine(0f, 4f);
                 if (ImGui.SmallButton("删"))
                     removeIdx = i;
 
@@ -515,7 +545,7 @@ public sealed class MainWindow : Window
             if (removeIdx >= 0)
             {
                 track.BrioKeyframes.RemoveAt(removeIdx);
-                _timeline.SelectedBrioIndex = -1;
+                _timeline.ClearSelectionIfTrack(SelectedTrackKind.Brio);
                 _engine.Brio.ResetAppliedState();
                 _plugin.SaveConfig();
             }
@@ -524,6 +554,7 @@ public sealed class MainWindow : Window
 
             ImGui.EndTable();
         }
+        ImGui.EndChild();
     }
 
     private void DrawEffectsTab(CameraTrack track)
@@ -531,21 +562,24 @@ public sealed class MainWindow : Window
         ImGui.Spacing();
 
         bool liveOnly = _engine.LiveEffectsOnly;
-        if (ImGui.Checkbox("实时特效预览（不播放时间轴时，也直接对当前 GPose 镜头应用下方跟踪/摇晃/变焦）", ref liveOnly))
+        if (UiTheme.ToggleSwitch("##liveFx", ref liveOnly, "实时特效预览（不播放时间轴时，也直接对当前 GPose 镜头应用下方特效）"))
             _engine.LiveEffectsOnly = liveOnly;
 
-        ImGui.Separator();
+        ImGui.Spacing();
 
-        // 1. 跟踪镜头
+        // 卡片 1：跟踪镜头
         var tr = track.Tracking;
-        ImGui.TextColored(new Vector4(0.6f, 0.85f, 1f, 1f), "1. 跟踪镜头（镜头移动时始终锁定目标）");
+        ImGui.BeginChild("##FxTrackCard", new Vector2(0, tr.Enabled ? 128f : 42f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("跟踪镜头（镜头移动时始终锁定目标）", UiTheme.AccentCyan);
+        ImGui.SameLine();
         bool trEn = tr.Enabled;
-        if (ImGui.Checkbox("启用跟踪镜头##tr", ref trEn)) { tr.Enabled = trEn; _plugin.SaveConfig(); }
+        if (UiTheme.ToggleSwitch("##trEn", ref trEn)) { tr.Enabled = trEn; _plugin.SaveConfig(); }
 
         if (tr.Enabled)
         {
+            ImGui.Spacing();
             int src = (int)tr.Source;
-            ImGui.SetNextItemWidth(180);
+            ImGui.SetNextItemWidth(180f);
             if (ImGui.Combo("跟踪目标", ref src, TrackingSourceNames, TrackingSourceNames.Length))
             {
                 tr.Source = (TrackingSource)src;
@@ -570,7 +604,7 @@ public sealed class MainWindow : Window
             }
 
             Vector3 off = tr.Offset;
-            ImGui.SetNextItemWidth(260);
+            ImGui.SetNextItemWidth(260f);
             if (ImGui.DragFloat3("瞄准点偏移 (X/高度Y/Z)", ref off, 0.02f, -5f, 5f, "%.2f"))
             {
                 tr.Offset = off;
@@ -578,26 +612,28 @@ public sealed class MainWindow : Window
             }
 
             float sm = tr.Smoothness;
-            ImGui.SetNextItemWidth(200);
+            ImGui.SetNextItemWidth(220f);
             if (ImGui.SliderFloat("跟踪平滑阻尼（0=死盯）", ref sm, 0f, 0.5f, "%.2f"))
             {
                 tr.Smoothness = sm;
                 _plugin.SaveConfig();
             }
         }
+        ImGui.EndChild();
 
         ImGui.Spacing();
-        ImGui.Separator();
 
-        // 2. 镜头摇晃
+        // 卡片 2：镜头摇晃
         var sh = track.Shake;
-        ImGui.TextColored(new Vector4(0.6f, 0.85f, 1f, 1f), "2. 镜头摇晃（手持摄影呼吸感 / 电影震动）");
+        ImGui.BeginChild("##FxShakeCard", new Vector2(0, sh.Enabled ? 128f : 42f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("镜头摇晃（手持呼吸感 / 电影震动）", UiTheme.AccentAmber);
+        ImGui.SameLine();
         bool shEn = sh.Enabled;
-        if (ImGui.Checkbox("启用镜头摇晃##sh", ref shEn)) { sh.Enabled = shEn; _plugin.SaveConfig(); }
+        if (UiTheme.ToggleSwitch("##shEn", ref shEn)) { sh.Enabled = shEn; _plugin.SaveConfig(); }
 
         if (sh.Enabled)
         {
-            ImGui.SameLine();
+            ImGui.SameLine(0f, 16f);
             if (ImGui.SmallButton("手持呼吸感"))
             {
                 sh.PositionAmplitude = 0.02f;
@@ -622,8 +658,9 @@ public sealed class MainWindow : Window
                 _plugin.SaveConfig();
             }
 
+            ImGui.Spacing();
             float pAmp = sh.PositionAmplitude;
-            ImGui.SetNextItemWidth(220);
+            ImGui.SetNextItemWidth(220f);
             if (ImGui.SliderFloat("位移晃动幅度", ref pAmp, 0f, 0.35f, "%.3f"))
             {
                 sh.PositionAmplitude = pAmp;
@@ -631,7 +668,7 @@ public sealed class MainWindow : Window
             }
 
             float rAmp = sh.RotationAmplitudeDeg;
-            ImGui.SetNextItemWidth(220);
+            ImGui.SetNextItemWidth(220f);
             if (ImGui.SliderFloat("视角/倾斜晃动(°)", ref rAmp, 0f, 5f, "%.2f"))
             {
                 sh.RotationAmplitudeDeg = rAmp;
@@ -639,49 +676,58 @@ public sealed class MainWindow : Window
             }
 
             float freq = sh.Frequency;
-            ImGui.SetNextItemWidth(220);
+            ImGui.SetNextItemWidth(220f);
             if (ImGui.SliderFloat("晃动频率 (Hz)", ref freq, 0.2f, 15f, "%.2f"))
             {
                 sh.Frequency = freq;
                 _plugin.SaveConfig();
             }
         }
+        ImGui.EndChild();
 
         ImGui.Spacing();
-        ImGui.Separator();
 
-        // 3. 变焦效果
+        // 卡片 3：变焦效果
         var zm = track.ZoomEffect;
-        ImGui.TextColored(new Vector4(0.6f, 0.85f, 1f, 1f), "3. 变焦效果（除了关键帧 FOV 渐变外，可叠加呼吸/节奏变焦）");
+        ImGui.BeginChild("##FxZoomCard", new Vector2(0, zm.PulseEnabled ? 96f : 42f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("变焦效果（叠加动态呼吸/节奏变焦）", UiTheme.AccentPurple);
+        ImGui.SameLine();
         bool zmEn = zm.PulseEnabled;
-        if (ImGui.Checkbox("启用动态变焦脉冲##zm", ref zmEn)) { zm.PulseEnabled = zmEn; _plugin.SaveConfig(); }
+        if (UiTheme.ToggleSwitch("##zmEn", ref zmEn)) { zm.PulseEnabled = zmEn; _plugin.SaveConfig(); }
 
         if (zm.PulseEnabled)
         {
+            ImGui.Spacing();
             float zAmp = zm.PulseAmplitudeDeg;
-            ImGui.SetNextItemWidth(220);
+            ImGui.SetNextItemWidth(220f);
             if (ImGui.SliderFloat("变焦幅度 (FOV°)", ref zAmp, 0.5f, 25f, "%.1f"))
             {
                 zm.PulseAmplitudeDeg = zAmp;
                 _plugin.SaveConfig();
             }
-
+            ImGui.SameLine(0f, 20f);
             float zFreq = zm.PulseFrequency;
-            ImGui.SetNextItemWidth(220);
+            ImGui.SetNextItemWidth(220f);
             if (ImGui.SliderFloat("变焦节奏 (Hz)", ref zFreq, 0.1f, 5f, "%.2f"))
             {
                 zm.PulseFrequency = zFreq;
                 _plugin.SaveConfig();
             }
         }
+        ImGui.EndChild();
     }
 
     private void DrawSettingsTab(CameraTrack track)
     {
         ImGui.Spacing();
 
+        // 卡片 1：录屏与曲线
+        ImGui.BeginChild("##SettingsCard", new Vector2(0, 148f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("录屏与插值曲线设置", UiTheme.AccentCyan);
+        ImGui.Spacing();
+
         float cd = track.CountdownSeconds;
-        ImGui.SetNextItemWidth(160);
+        ImGui.SetNextItemWidth(180f);
         if (ImGui.SliderFloat("开拍倒计时（秒）", ref cd, 0f, 10f, "%.1f 秒"))
         {
             track.CountdownSeconds = cd;
@@ -689,44 +735,54 @@ public sealed class MainWindow : Window
         }
 
         bool hideUi = track.HideUiDuringPlayback;
-        if (ImGui.Checkbox("点击「录屏开拍」时自动隐藏本插件窗口（方便 OBS 录屏）", ref hideUi))
+        if (UiTheme.ToggleSwitch("##hideUi", ref hideUi, "点击「录屏开拍」时自动隐藏本插件窗口（方便 OBS 录屏）"))
         {
             track.HideUiDuringPlayback = hideUi;
             _plugin.SaveConfig();
         }
 
         bool loop = track.Loop;
-        if (ImGui.Checkbox("循环播放运镜", ref loop))
+        if (UiTheme.ToggleSwitch("##loopOpt", ref loop, "循环播放运镜"))
         {
             track.Loop = loop;
             _plugin.SaveConfig();
         }
 
         bool spline = track.UseCatmullRomPath;
-        if (ImGui.Checkbox("3 个及以上关键帧启用 Catmull-Rom 丝滑弧线（关闭则分段直线）", ref spline))
+        if (UiTheme.ToggleSwitch("##splineOpt", ref spline, "3 个及以上关键帧启用 Catmull-Rom 丝滑弧线（关闭则分段直线）"))
         {
             track.UseCatmullRomPath = spline;
             _plugin.SaveConfig();
         }
+        ImGui.EndChild();
 
         ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextColored(new Vector4(0.6f, 0.85f, 1f, 1f), "游戏内聊天指令：");
+
+        // 卡片 2：指令速查
+        ImGui.BeginChild("##CmdCard", new Vector2(0, 138f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("游戏内聊天指令速查", UiTheme.AccentGreen);
+        ImGui.Spacing();
         ImGui.BulletText("/gcam 或 /gposecam  — 打开/关闭运镜悬浮窗");
         ImGui.BulletText("/gcam add  — 在末尾快速记录当前镜头为关键帧");
         ImGui.BulletText("/gcam addpose  — 在当前时间轴帧记录 Brio 角色姿势与位移");
         ImGui.BulletText("/gcam play | pause | stop  — 播放 / 暂停 / 停止（隐窗时可用 /gcam stop 随时中止）");
         ImGui.BulletText("/gcam frame <帧号>  — 跳转预览指定帧");
+        ImGui.EndChild();
     }
 
     private void DrawPresetsTab(CameraTrack track)
     {
         ImGui.Spacing();
 
-        ImGui.SetNextItemWidth(200);
+        // 卡片 1：保存与剪贴板分享
+        ImGui.BeginChild("##PresetSaveCard", new Vector2(0, 118f), true, ImGuiWindowFlags.NoScrollbar);
+        UiTheme.DrawSectionHeader("保存与剪贴板分享", UiTheme.AccentCyan);
+        ImGui.Spacing();
+
+        ImGui.SetNextItemWidth(220f);
         ImGui.InputText("方案名称", ref _presetNameInput, 64);
         ImGui.SameLine();
-        if (ImGui.Button("保存为本地方案"))
+        if (UiTheme.PillToggleButton("保存为本地方案", true, UiTheme.AccentCyan, 26f))
         {
             try
             {
@@ -741,13 +797,13 @@ public sealed class MainWindow : Window
         }
 
         ImGui.Spacing();
-        if (ImGui.Button("复制 JSON 到剪贴板（发给朋友）"))
+        if (ImGui.Button("复制 JSON 到剪贴板（发给朋友）", new Vector2(0, 26f)))
         {
             ImGui.SetClipboardText(PresetStorage.SerializeToJson(track));
             _presetFeedback = "已复制当前运镜方案 JSON（含镜头与 Brio 动作）到剪贴板！";
         }
         ImGui.SameLine();
-        if (ImGui.Button("从剪贴板导入 JSON 方案"))
+        if (ImGui.Button("从剪贴板导入 JSON 方案", new Vector2(0, 26f)))
         {
             try
             {
@@ -758,8 +814,8 @@ public sealed class MainWindow : Window
                     _engine.Stop();
                     _config.CurrentTrack = loaded;
                     _presetNameInput = loaded.Name;
-                    _timeline.SelectedCameraIndex = -1;
-                    _timeline.SelectedBrioIndex = -1;
+                    _timeline.ClearSelectionIfTrack(SelectedTrackKind.Camera);
+                    _timeline.ClearSelectionIfTrack(SelectedTrackKind.Brio);
                     _plugin.SaveConfig();
                     _presetFeedback = $"已导入方案：{loaded.Name}（镜头 {loaded.Keyframes.Count} 帧，Brio {loaded.BrioKeyframes.Count} 帧）";
                 }
@@ -776,23 +832,28 @@ public sealed class MainWindow : Window
 
         if (!string.IsNullOrEmpty(_presetFeedback))
         {
+            ImGui.SameLine();
             ImGui.TextColored(new Vector4(0.45f, 0.95f, 0.55f, 1f), _presetFeedback);
         }
+        ImGui.EndChild();
 
         ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Text($"本地已保存方案（目录：{_storage.PresetsDirectory}）：");
+
+        // 卡片 2：本地方案列表
+        ImGui.BeginChild("##PresetListCard", new Vector2(0, 178f), true);
+        UiTheme.DrawSectionHeader($"本地已保存方案（{_storage.PresetsDirectory}）", UiTheme.AccentPurple);
+        ImGui.Spacing();
 
         if (_cachedPresets.Count == 0)
         {
-            ImGui.TextDisabled("暂无本地保存的方案。");
+            ImGui.TextColored(UiTheme.TextMuted, "暂无本地保存的方案。");
         }
         else
         {
             foreach (var name in _cachedPresets.ToArray())
             {
                 ImGui.PushID(name);
-                if (ImGui.Button("加载"))
+                if (UiTheme.PillToggleButton("加载", true, UiTheme.AccentCyan, 24f))
                 {
                     var loaded = _storage.LoadPreset(name);
                     if (loaded != null)
@@ -800,14 +861,14 @@ public sealed class MainWindow : Window
                         _engine.Stop();
                         _config.CurrentTrack = loaded;
                         _presetNameInput = loaded.Name;
-                        _timeline.SelectedCameraIndex = -1;
-                        _timeline.SelectedBrioIndex = -1;
+                        _timeline.ClearSelectionIfTrack(SelectedTrackKind.Camera);
+                        _timeline.ClearSelectionIfTrack(SelectedTrackKind.Brio);
                         _plugin.SaveConfig();
                         _presetFeedback = $"已加载方案：{name}";
                     }
                 }
                 ImGui.SameLine();
-                if (ImGui.Button("删除"))
+                if (ImGui.Button("删除", new Vector2(0, 24f)))
                 {
                     _storage.DeletePreset(name);
                     RefreshPresets();
@@ -818,5 +879,6 @@ public sealed class MainWindow : Window
                 ImGui.PopID();
             }
         }
+        ImGui.EndChild();
     }
 }
