@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -17,6 +19,12 @@ public enum PlaybackState
     Playing = 2,
     Paused = 3,
 }
+
+public sealed record SceneActorOption(
+    IGameObject Actor,
+    string Name,
+    int OccurrenceIndex,
+    string DisplayLabel);
 
 public sealed unsafe class CameraEngine : IDisposable
 {
@@ -42,14 +50,7 @@ public sealed unsafe class CameraEngine : IDisposable
     public float CurrentFrame { get; private set; } = 0f;
     public float CountdownRemaining { get; private set; } = 0f;
 
-    /// <summary>
-    /// 拖动时间轴或开启预览时接管镜头；释放后归还 GPose 鼠标操作
-    /// </summary>
     public bool IsPreviewLocked { get; set; } = false;
-
-    /// <summary>
-    /// 即使没有关键帧，也可以单独开启「实时特效预览」（用于只用跟踪镜头/手持摇晃/变焦）
-    /// </summary>
     public bool LiveEffectsOnly { get; set; } = false;
 
     public bool IsHookReady => _cameraUpdateHook != null;
@@ -83,6 +84,110 @@ public sealed unsafe class CameraEngine : IDisposable
 
     public IGameObject? GetActiveActor()
         => _targetManager.GPoseTarget ?? _targetManager.Target ?? _objectTable.LocalPlayer;
+
+    public List<SceneActorOption> GetSceneActors()
+    {
+        var rawActors = new List<IGameObject>();
+        var seenAddresses = new HashSet<nint>();
+
+        void AddIfValid(IGameObject? obj)
+        {
+            if (obj == null || obj.Address == nint.Zero)
+                return;
+            if (seenAddresses.Add(obj.Address))
+                rawActors.Add(obj);
+        }
+
+        // 优先通过 Brio 获取 GPose 全场景角色（含刷出的分身/NPC）
+        foreach (var a in _brio.GetAllActors())
+            AddIfValid(a);
+
+        // 若未装 Brio 或未返回，回退扫描 ObjectTable 的 GPose 角色区间
+        if (rawActors.Count == 0 && _clientState.IsGPosing)
+        {
+            for (int idx = 200; idx < 248 && idx < _objectTable.Length; idx++)
+                AddIfValid(_objectTable[idx]);
+        }
+
+        AddIfValid(_targetManager.GPoseTarget);
+        AddIfValid(_targetManager.Target);
+        AddIfValid(_objectTable.LocalPlayer);
+
+        // 统计同名角色数量（用于区分分身 #1 / #2）
+        var nameTotals = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in rawActors)
+        {
+            var n = GetSafeActorName(a);
+            nameTotals[n] = nameTotals.TryGetValue(n, out var c) ? c + 1 : 1;
+        }
+
+        var nameSeen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<SceneActorOption>(rawActors.Count);
+        foreach (var a in rawActors)
+        {
+            var n = GetSafeActorName(a);
+            int occ = nameSeen.TryGetValue(n, out var c) ? c : 0;
+            nameSeen[n] = occ + 1;
+            string label = nameTotals[n] > 1 ? $"{n} (#{occ + 1})" : n;
+            result.Add(new SceneActorOption(a, n, occ, label));
+        }
+
+        return result;
+    }
+
+    public IGameObject? ResolveActorForTrack(ActorTrack track)
+    {
+        if (string.IsNullOrWhiteSpace(track.ActorName))
+            return GetActiveActor();
+
+        var scene = GetSceneActors();
+        var exact = scene.FirstOrDefault(o =>
+            string.Equals(o.Name, track.ActorName, StringComparison.OrdinalIgnoreCase) &&
+            o.OccurrenceIndex == track.ActorOccurrenceIndex);
+        if (exact != null)
+            return exact.Actor;
+
+        var fallback = scene.FirstOrDefault(o =>
+            string.Equals(o.Name, track.ActorName, StringComparison.OrdinalIgnoreCase));
+        return fallback?.Actor;
+    }
+
+    public ActorTrack CreateTrackForCurrentTarget(CameraTrack cameraTrack)
+    {
+        cameraTrack.EnsureActorTracksInitialized();
+        var active = GetActiveActor();
+        if (active == null)
+        {
+            var empty = new ActorTrack { TrackName = $"角色 {cameraTrack.ActorTracks.Count + 1}" };
+            cameraTrack.ActorTracks.Add(empty);
+            return empty;
+        }
+
+        var scene = GetSceneActors();
+        var match = scene.FirstOrDefault(o => o.Actor.Address == active.Address);
+        string trackName = match?.DisplayLabel ?? GetSafeActorName(active);
+        string actorName = match?.Name ?? GetSafeActorName(active);
+        int occ = match?.OccurrenceIndex ?? 0;
+
+        var newTrack = new ActorTrack
+        {
+            TrackName = trackName,
+            ActorName = actorName,
+            ActorOccurrenceIndex = occ,
+            Enabled = true,
+            ApplyPose = true,
+            InterpolateTransform = true,
+            AutoFreezeOnPlay = false,
+        };
+        cameraTrack.ActorTracks.Add(newTrack);
+        return newTrack;
+    }
+
+    private static string GetSafeActorName(IGameObject obj)
+    {
+        var name = obj.Name.ToString();
+        return string.IsNullOrWhiteSpace(name) ? $"Actor#{obj.ObjectIndex}" : name;
+    }
 
     public void TryInstallHook()
     {
@@ -137,6 +242,7 @@ public sealed unsafe class CameraEngine : IDisposable
         }
 
         var track = _config.CurrentTrack;
+        track.EnsureActorTracksInitialized();
 
         if (State == PlaybackState.Countdown)
         {
@@ -157,9 +263,7 @@ public sealed unsafe class CameraEngine : IDisposable
         else if (State == PlaybackState.Playing)
         {
             int total = track.TotalFrames;
-            bool hasPlayableCam = track.CameraTrackEnabled && track.Keyframes.Count >= 2;
-            bool hasPlayableBrio = track.Brio.Enabled && track.BrioKeyframes.Count >= 2;
-            if (total <= 0 || (!hasPlayableCam && !hasPlayableBrio))
+            if (total <= 0 || !CanPlay())
             {
                 Stop();
                 return;
@@ -178,8 +282,7 @@ public sealed unsafe class CameraEngine : IDisposable
                 else
                 {
                     CurrentFrame = total;
-                    // 最后一帧先应用一次 Brio 动作/位移
-                    ApplyBrioIfActive(track, forceReapply: false);
+                    ApplyAllActorTracks(track, forceReapply: false);
                     State = PlaybackState.Idle;
                     IsPreviewLocked = false;
                     _hideUiForCurrentPlayback = false;
@@ -194,7 +297,7 @@ public sealed unsafe class CameraEngine : IDisposable
         }
         else if (IsPreviewLocked)
         {
-            StatusText = $"预览锁定第 {CurrentFrame:0} 帧（点击释放镜头恢复手动）";
+            StatusText = $"预览第 {CurrentFrame:0} 帧（挪视角自动释放）";
         }
         else if (LiveEffectsOnly)
         {
@@ -205,19 +308,27 @@ public sealed unsafe class CameraEngine : IDisposable
             StatusText = "GPose 就绪（自由控制中）";
         }
 
-        // 联动 Brio 姿势与模型位移/旋转/缩放
+        // 同步驱动全部启用的角色动作轨道
         if (State == PlaybackState.Playing || State == PlaybackState.Paused || IsPreviewLocked)
         {
-            ApplyBrioIfActive(track, forceReapply: false);
+            ApplyAllActorTracks(track, forceReapply: false);
         }
     }
 
-    private void ApplyBrioIfActive(CameraTrack track, bool forceReapply)
+    private void ApplyAllActorTracks(CameraTrack track, bool forceReapply)
     {
-        if (!_clientState.IsGPosing || !track.Brio.Enabled || track.BrioKeyframes.Count == 0)
+        if (!_clientState.IsGPosing)
             return;
 
-        _brio.ApplyAtFrame(track, GetActiveActor(), CurrentFrame, forceReapply);
+        foreach (var at in track.ActorTracks)
+        {
+            if (!at.Enabled || at.Keyframes.Count == 0)
+                continue;
+
+            var actor = ResolveActorForTrack(at);
+            if (actor != null)
+                _brio.ApplyTrackAtFrame(at, actor, CurrentFrame, forceReapply);
+        }
     }
 
     public bool CanPlay()
@@ -227,13 +338,14 @@ public sealed unsafe class CameraEngine : IDisposable
 
         var track = _config.CurrentTrack;
         bool hasCam = track.CameraTrackEnabled && track.Keyframes.Count >= 2;
-        bool hasBrio = track.Brio.Enabled && track.BrioKeyframes.Count >= 2;
-        return (hasCam || hasBrio) && track.TotalFrames > 0;
+        bool hasActor = track.ActorTracks.Any(t => t.Enabled && t.Keyframes.Count >= 2);
+        return (hasCam || hasActor) && track.TotalFrames > 0;
     }
 
     public void Play(bool useCountdown = true, bool? hideUi = null)
     {
         var track = _config.CurrentTrack;
+        track.EnsureActorTracksInitialized();
         if (!CanPlay())
             return;
 
@@ -246,9 +358,14 @@ public sealed unsafe class CameraEngine : IDisposable
         _hideUiForCurrentPlayback = hideUi ?? track.HideUiDuringPlayback;
         _brio.ResetAppliedState();
 
-        if (track.Brio.Enabled && track.Brio.AutoFreezeOnPlay)
+        foreach (var at in track.ActorTracks)
         {
-            _brio.FreezeActor(GetActiveActor());
+            if (at.Enabled && at.AutoFreezeOnPlay)
+            {
+                var actor = ResolveActorForTrack(at);
+                if (actor != null)
+                    _brio.FreezeActor(actor);
+            }
         }
 
         if (useCountdown && track.CountdownSeconds > 0.05f)
@@ -284,19 +401,21 @@ public sealed unsafe class CameraEngine : IDisposable
         _brio.ResetAppliedState();
     }
 
-    public void SeekFrame(float frame, bool lockPreview = true, bool forceReapplyBrio = false)
+    public void SeekFrame(float frame, bool lockPreview = true, bool forceReapplyActors = false)
     {
         var track = _config.CurrentTrack;
+        track.EnsureActorTracksInitialized();
         int maxFrame = Math.Max(0, track.EffectiveTimelineLength);
         CurrentFrame = Math.Clamp(frame, 0f, maxFrame);
         _brio.ResetAppliedState();
 
         bool hasAnyFrame = (track.CameraTrackEnabled && track.Keyframes.Count > 0)
-                        || (track.Brio.Enabled && track.BrioKeyframes.Count > 0);
+                        || track.ActorTracks.Any(t => t.Enabled && t.Keyframes.Count > 0);
         if (lockPreview && hasAnyFrame && _clientState.IsGPosing)
             IsPreviewLocked = true;
 
-        ApplyBrioIfActive(track, forceReapply: forceReapplyBrio);
+        if (lockPreview || forceReapplyActors)
+            ApplyAllActorTracks(track, forceReapply: forceReapplyActors);
     }
 
     public CameraKeyframe? CaptureCurrentCamera(int frame, string note = "")
@@ -331,18 +450,18 @@ public sealed unsafe class CameraEngine : IDisposable
         };
     }
 
-    public BrioPoseKeyframe? CaptureBrioKeyframe(int frame, string note = "")
+    public BrioPoseKeyframe? CaptureStaticPoseForTrack(ActorTrack actorTrack, int frame, string note = "")
     {
-        var actor = GetActiveActor();
+        var actor = ResolveActorForTrack(actorTrack);
         if (actor == null)
             return null;
 
         return _brio.CaptureKeyframe(actor, frame, note);
     }
 
-    public BrioPoseKeyframe? CaptureDynamicAnimationKeyframe(int frame, string note = "")
+    public BrioPoseKeyframe? CaptureDynamicAnimForTrack(ActorTrack actorTrack, int frame, string note = "")
     {
-        var actor = GetActiveActor();
+        var actor = ResolveActorForTrack(actorTrack);
         if (actor == null)
             return null;
 
@@ -409,7 +528,6 @@ public sealed unsafe class CameraEngine : IDisposable
         }
         Vector3 dirNorm = Vector3.Normalize(dir);
 
-        // 希区柯克变焦：保持 tan(fov/2) * distance 恒定
         float fov0 = Math.Clamp(current.FoVRadians, 0.2f, 1.8f);
         float fov1 = Math.Clamp(fov0 * zoomFactor, 0.12f, 1.7f);
         float dist1 = dist0 * (MathF.Tan(fov0 * 0.5f) / MathF.Tan(fov1 * 0.5f));
@@ -553,7 +671,6 @@ public sealed unsafe class CameraEngine : IDisposable
             effectTimeSec = (float)_clock.Elapsed.TotalSeconds;
         }
 
-        // 1. 跟踪镜头（Target Tracking）
         if (track.Tracking.Enabled && TryGetTrackingTargetPosition(out var targetPos))
         {
             if (!_hasSmoothedTrack || track.Tracking.Smoothness <= 0.001f || State != PlaybackState.Playing)
@@ -569,14 +686,12 @@ public sealed unsafe class CameraEngine : IDisposable
             lookAt = _smoothedTrackPos;
         }
 
-        // 2. 变焦脉冲效果（Zoom Effect）
         if (track.ZoomEffect.PulseEnabled)
         {
             float ampRad = track.ZoomEffect.PulseAmplitudeDeg * (MathF.PI / 180f);
             fov += MathF.Sin(effectTimeSec * track.ZoomEffect.PulseFrequency * MathF.Tau) * ampRad;
         }
 
-        // 3. 镜头摇晃（Camera Shake）
         if (track.Shake.Enabled)
         {
             ApplyCameraShake(track.Shake, effectTimeSec, ref pos, ref lookAt, ref rollDeg);
@@ -712,11 +827,9 @@ public sealed unsafe class CameraEngine : IDisposable
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, worldUp));
         Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
 
-        // 位置抖动（局部右/上/前）
         Vector3 posDelta = (right * nx + up * ny + forward * (nz * 0.4f)) * shake.PositionAmplitude;
         pos += posDelta;
 
-        // 视角微晃 + 滚转微晃
         float rotAmpRad = shake.RotationAmplitudeDeg * (MathF.PI / 180f);
         lookAt += (right * (nx * 0.7f) + up * (ny * 0.7f)) * (dist * MathF.Tan(rotAmpRad));
         rollDeg += nr * shake.RotationAmplitudeDeg;

@@ -72,6 +72,28 @@ public class BrioTrackSettings
 }
 
 [Serializable]
+public class ActorTrack
+{
+    public string TrackName { get; set; } = "角色 1";
+    /// <summary>绑定的角色名；为空表示始终跟随 GPose 当前选中目标</summary>
+    public string ActorName { get; set; } = string.Empty;
+    /// <summary>同名角色/分身序号（0 = 第 1 个，1 = 第 2 个...）</summary>
+    public int ActorOccurrenceIndex { get; set; } = 0;
+    public bool Enabled { get; set; } = true;
+    public bool ApplyPose { get; set; } = true;
+    public bool InterpolateTransform { get; set; } = true;
+    public bool AutoFreezeOnPlay { get; set; } = false;
+    public List<BrioPoseKeyframe> Keyframes { get; set; } = new();
+
+    public int TotalFrames => Keyframes.Count == 0 ? 0 : Keyframes.Max(k => k.Frame);
+
+    public void SortKeyframes()
+    {
+        Keyframes.Sort((a, b) => a.Frame.CompareTo(b.Frame));
+    }
+}
+
+[Serializable]
 public class TrackingSettings
 {
     public bool Enabled { get; set; } = false;
@@ -111,28 +133,76 @@ public class CameraTrack
     public bool CameraTrackEnabled { get; set; } = true;
     public int TimelineLengthFrames { get; set; } = 72;
     public List<CameraKeyframe> Keyframes { get; set; } = new();
+
+    // v1.4 多角色动作轨道
+    public List<ActorTrack> ActorTracks { get; set; } = new();
+
+    // 保留旧字段，仅用于平滑迁移 v1.3 及更早版本的配置/JSON 方案
     public List<BrioPoseKeyframe> BrioKeyframes { get; set; } = new();
     public BrioTrackSettings Brio { get; set; } = new();
+
     public TrackingSettings Tracking { get; set; } = new();
     public ShakeSettings Shake { get; set; } = new();
     public ZoomEffectSettings ZoomEffect { get; set; } = new();
 
     public int CameraTotalFrames => Keyframes.Count == 0 ? 0 : Keyframes.Max(k => k.Frame);
-    public int BrioTotalFrames => BrioKeyframes.Count == 0 ? 0 : BrioKeyframes.Max(k => k.Frame);
+    public int BrioTotalFrames => ActorTracks.Count == 0
+        ? (BrioKeyframes.Count == 0 ? 0 : BrioKeyframes.Max(k => k.Frame))
+        : ActorTracks.Max(t => t.TotalFrames);
     public int TotalFrames => Math.Max(CameraTotalFrames, BrioTotalFrames);
     public int EffectiveTimelineLength => Math.Max(Math.Max(24, TimelineLengthFrames), TotalFrames + 12);
+
+    public void EnsureActorTracksInitialized()
+    {
+        if (ActorTracks == null)
+            ActorTracks = new();
+
+        if (ActorTracks.Count == 0)
+        {
+            if (BrioKeyframes != null && BrioKeyframes.Count > 0)
+            {
+                var migrated = new ActorTrack
+                {
+                    TrackName = "角色 1",
+                    ActorName = string.Empty,
+                    ActorOccurrenceIndex = 0,
+                    Enabled = Brio?.Enabled ?? true,
+                    ApplyPose = Brio?.ApplyPose ?? true,
+                    InterpolateTransform = Brio?.InterpolateTransform ?? true,
+                    AutoFreezeOnPlay = Brio?.AutoFreezeOnPlay ?? false,
+                    Keyframes = new List<BrioPoseKeyframe>(BrioKeyframes),
+                };
+                migrated.SortKeyframes();
+                ActorTracks.Add(migrated);
+                BrioKeyframes.Clear();
+            }
+            else
+            {
+                ActorTracks.Add(new ActorTrack
+                {
+                    TrackName = "角色 1",
+                    ActorName = string.Empty,
+                });
+            }
+        }
+    }
 
     public void SortKeyframes()
     {
         Keyframes.Sort((a, b) => a.Frame.CompareTo(b.Frame));
-        BrioKeyframes.Sort((a, b) => a.Frame.CompareTo(b.Frame));
+        if (ActorTracks != null)
+        {
+            foreach (var at in ActorTracks)
+                at.SortKeyframes();
+        }
+        BrioKeyframes?.Sort((a, b) => a.Frame.CompareTo(b.Frame));
     }
 }
 
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
     public bool AutoOpenOnEnterGPose { get; set; } = true;
     public bool AutoCloseOnExitGPose { get; set; } = true;
     public CameraTrack CurrentTrack { get; set; } = new();

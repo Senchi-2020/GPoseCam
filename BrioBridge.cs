@@ -13,6 +13,14 @@ namespace GPoseCam;
 
 public sealed unsafe class BrioBridge
 {
+    private sealed class TrackApplyState
+    {
+        public int LastIndex = -1;
+        public nint LastActorAddress = nint.Zero;
+        public int LastHash = 0;
+        public ActorFrameKind LastKind = ActorFrameKind.StaticPose;
+    }
+
     private readonly IPluginLog _log;
     private readonly ExcelSheet<ActionTimeline>? _timelineSheet;
 
@@ -33,10 +41,7 @@ public sealed unsafe class BrioBridge
     private bool _cachedAvailable;
     private (int Major, int Minor) _cachedVersion;
 
-    private int _lastAppliedIndex = -1;
-    private nint _lastAppliedActorAddress = nint.Zero;
-    private int _lastAppliedHash = 0;
-    private ActorFrameKind _lastAppliedKind = ActorFrameKind.StaticPose;
+    private readonly Dictionary<ActorTrack, TrackApplyState> _trackStates = new();
 
     public bool IsAvailable
     {
@@ -303,17 +308,25 @@ public sealed unsafe class BrioBridge
 
     public void ResetAppliedState()
     {
-        _lastAppliedIndex = -1;
-        _lastAppliedActorAddress = nint.Zero;
-        _lastAppliedHash = 0;
+        _trackStates.Clear();
     }
 
-    public void ApplyAtFrame(CameraTrack track, IGameObject? actor, float currentFrame, bool forceReapply)
+    public void ResetAppliedState(ActorTrack track)
     {
-        var brioSettings = track.Brio;
-        var kfs = track.BrioKeyframes;
-        if (actor == null || !brioSettings.Enabled || kfs.Count == 0)
+        _trackStates.Remove(track);
+    }
+
+    public void ApplyTrackAtFrame(ActorTrack actorTrack, IGameObject? actor, float currentFrame, bool forceReapply)
+    {
+        var kfs = actorTrack.Keyframes;
+        if (actor == null || !actorTrack.Enabled || kfs.Count == 0)
             return;
+
+        if (!_trackStates.TryGetValue(actorTrack, out var state))
+        {
+            state = new TrackApplyState();
+            _trackStates[actorTrack] = state;
+        }
 
         // 找出 Frame <= currentFrame 的最后一个动作关键帧
         int idx = -1;
@@ -331,15 +344,15 @@ public sealed unsafe class BrioBridge
         var kf = kfs[idx];
 
         // 1. 姿势 / 动态动作应用（仅在切换关键帧/角色或强制刷新时触发）
-        if (brioSettings.ApplyPose)
+        if (actorTrack.ApplyPose)
         {
             int hash = kf.Kind == ActorFrameKind.StaticPose
                 ? kf.PoseJson.GetHashCode(StringComparison.Ordinal)
                 : HashCode.Combine(kf.Kind, kf.AnimationId, kf.LipsOverrideId, (int)MathF.Round(kf.AnimationSpeed * 100f));
 
-            bool changed = idx != _lastAppliedIndex
-                        || actor.Address != _lastAppliedActorAddress
-                        || hash != _lastAppliedHash;
+            bool changed = idx != state.LastIndex
+                        || actor.Address != state.LastActorAddress
+                        || hash != state.LastHash;
 
             if (changed || forceReapply)
             {
@@ -350,44 +363,43 @@ public sealed unsafe class BrioBridge
                         try
                         {
                             _loadPoseFromJson.InvokeFunc(actor, false, kf.PoseJson);
-                            _lastAppliedIndex = idx;
-                            _lastAppliedActorAddress = actor.Address;
-                            _lastAppliedHash = hash;
-                            _lastAppliedKind = ActorFrameKind.StaticPose;
+                            state.LastIndex = idx;
+                            state.LastActorAddress = actor.Address;
+                            state.LastHash = hash;
+                            state.LastKind = ActorFrameKind.StaticPose;
                         }
                         catch (Exception ex)
                         {
-                            _log.Warning($"[GPoseCam] Brio.LoadPoseFromJson.V3 失败: {ex.Message}");
+                            _log.Warning($"[GPoseCam] [{actorTrack.TrackName}] Brio.LoadPoseFromJson.V3 失败: {ex.Message}");
                         }
                     }
                 }
                 else
                 {
-                    ApplyDynamicAnimation(actor, kf);
-                    _lastAppliedIndex = idx;
-                    _lastAppliedActorAddress = actor.Address;
-                    _lastAppliedHash = hash;
-                    _lastAppliedKind = ActorFrameKind.DynamicAnimation;
+                    ApplyDynamicAnimation(actor, kf, state);
+                    state.LastIndex = idx;
+                    state.LastActorAddress = actor.Address;
+                    state.LastHash = hash;
+                    state.LastKind = ActorFrameKind.DynamicAnimation;
                 }
             }
         }
 
         // 2. 模型位移 / 旋转 / 缩放平滑插值（需要 Brio 可用）
-        if (brioSettings.InterpolateTransform && IsAvailable)
+        if (actorTrack.InterpolateTransform && IsAvailable)
         {
             TryApplyInterpolatedTransform(kfs, actor, currentFrame);
         }
     }
 
-    private void ApplyDynamicAnimation(IGameObject actor, BrioPoseKeyframe kf)
+    private void ApplyDynamicAnimation(IGameObject actor, BrioPoseKeyframe kf, TrackApplyState state)
     {
         if (actor.Address == nint.Zero)
             return;
 
         try
         {
-            // 若上一帧为静态姿势，先清除静态改骨并解冻，避免压住动态动画
-            if (_lastAppliedKind == ActorFrameKind.StaticPose && IsAvailable)
+            if (state.LastKind == ActorFrameKind.StaticPose && IsAvailable)
             {
                 ResetPose(actor);
                 UnFreezeActor(actor);
@@ -406,7 +418,6 @@ public sealed unsafe class BrioBridge
                 chara->Timeline.SetLipsOverrideTimeline(kf.LipsOverrideId);
             }
 
-            // 速度与定格控制
             if (kf.AnimationSpeed <= 0.001f)
             {
                 if (IsAvailable)

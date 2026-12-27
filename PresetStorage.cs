@@ -54,7 +54,11 @@ public sealed class PresetStorage
 
         var json = File.ReadAllText(path);
         var track = JsonConvert.DeserializeObject<CameraTrack>(json);
-        track?.SortKeyframes();
+        if (track != null)
+        {
+            track.EnsureActorTracksInitialized();
+            track.SortKeyframes();
+        }
         return track;
     }
 
@@ -71,7 +75,11 @@ public sealed class PresetStorage
     public static CameraTrack? DeserializeFromJson(string json)
     {
         var track = JsonConvert.DeserializeObject<CameraTrack>(json);
-        track?.SortKeyframes();
+        if (track != null)
+        {
+            track.EnsureActorTracksInitialized();
+            track.SortKeyframes();
+        }
         return track;
     }
 

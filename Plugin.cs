@@ -47,6 +47,9 @@ public sealed class Plugin : IDalamudPlugin
         _chatGui = chatGui;
 
         Config = _pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Config.CurrentTrack.EnsureActorTracksInitialized();
+        SaveConfig();
+
         _storage = new PresetStorage(_pluginInterface.GetPluginConfigDirectory());
         _brio = new BrioBridge(pluginInterface, dataManager, pluginLog);
         _engine = new CameraEngine(Config, interop, clientState, targetManager, objectTable, pluginLog, _brio);
@@ -64,7 +67,6 @@ public sealed class Plugin : IDalamudPlugin
         _commandManager.AddHandler(MainCommand, cmdInfo);
         _commandManager.AddHandler(ShortCommand, cmdInfo);
 
-        // 卫月默认在 GPose 中隐藏插件 UI，本插件就是给 GPose 用的，必须关闭该行为
         _pluginInterface.UiBuilder.DisableGposeUiHide = true;
         _pluginInterface.UiBuilder.Draw += DrawUI;
         _pluginInterface.UiBuilder.OpenConfigUi += ToggleMainWindow;
@@ -94,7 +96,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private void DrawUI()
     {
-        // 倒计时期间显示一个极简小角标，正式开拍后彻底隐藏所有插件 UI 方便录屏
         if (_engine.ShouldHideUiNow)
         {
             if (_engine.State == PlaybackState.Countdown)
@@ -139,11 +140,12 @@ public sealed class Plugin : IDalamudPlugin
 
         var parts = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var sub = parts[0].ToLowerInvariant();
+        var track = Config.CurrentTrack;
+        track.EnsureActorTracksInitialized();
 
         switch (sub)
         {
             case "add":
-                var track = Config.CurrentTrack;
                 int step = Math.Max(1, (int)MathF.Round(track.Fps));
                 int nextFrame = track.Keyframes.Count == 0 ? 0 : track.CameraTotalFrames + step;
                 var kf = _engine.CaptureCurrentCamera(nextFrame, $"关键帧 {track.Keyframes.Count + 1}");
@@ -158,59 +160,59 @@ public sealed class Plugin : IDalamudPlugin
                 break;
 
             case "addpose":
-                var poseTrack = Config.CurrentTrack;
+                var poseAt = _mainWindow.GetActiveActorTrack(track);
                 int targetFrame = Math.Max(0, (int)MathF.Round(_engine.CurrentFrame));
-                var bk = _engine.CaptureBrioKeyframe(targetFrame, $"{poseTrack.BrioKeyframes.Count + 1}");
+                var bk = _engine.CaptureStaticPoseForTrack(poseAt, targetFrame, $"{poseAt.Keyframes.Count + 1}");
                 if (bk != null)
                 {
-                    int exist = poseTrack.BrioKeyframes.FindIndex(k => k.Frame == targetFrame);
+                    int exist = poseAt.Keyframes.FindIndex(k => k.Frame == targetFrame);
                     if (exist >= 0)
                     {
-                        bk.Note = poseTrack.BrioKeyframes[exist].Note;
-                        bk.Easing = poseTrack.BrioKeyframes[exist].Easing;
-                        poseTrack.BrioKeyframes[exist] = bk;
+                        bk.Note = poseAt.Keyframes[exist].Note;
+                        bk.Easing = poseAt.Keyframes[exist].Easing;
+                        poseAt.Keyframes[exist] = bk;
                     }
                     else
                     {
-                        poseTrack.BrioKeyframes.Add(bk);
+                        poseAt.Keyframes.Add(bk);
                     }
-                    poseTrack.SortKeyframes();
-                    _brio.ResetAppliedState();
+                    poseAt.SortKeyframes();
+                    _brio.ResetAppliedState(poseAt);
                     SaveConfig();
-                    _chatGui.Print($"[GPoseCam] 已记录 Brio 静态姿势（第 {bk.Frame} 帧，共 {poseTrack.BrioKeyframes.Count} 个）");
+                    _chatGui.Print($"[GPoseCam] 已记录 [{poseAt.TrackName}] 静态姿势（第 {bk.Frame} 帧，共 {poseAt.Keyframes.Count} 个）");
                 }
                 else
                 {
-                    _chatGui.Print("[GPoseCam] 记录静态姿势失败：请确认已进入 GPose、已选中目标且 Brio 正在运行");
+                    _chatGui.Print($"[GPoseCam] 记录静态姿势失败：请确认已进入 GPose、[{poseAt.TrackName}] 目标存在且 Brio 正在运行");
                 }
                 break;
 
             case "addanim":
-                var animTrack = Config.CurrentTrack;
+                var animAt = _mainWindow.GetActiveActorTrack(track);
                 int animFrame = Math.Max(0, (int)MathF.Round(_engine.CurrentFrame));
-                var ak = _engine.CaptureDynamicAnimationKeyframe(animFrame);
+                var ak = _engine.CaptureDynamicAnimForTrack(animAt, animFrame);
                 if (ak != null)
                 {
-                    int exist = animTrack.BrioKeyframes.FindIndex(k => k.Frame == animFrame);
+                    int exist = animAt.Keyframes.FindIndex(k => k.Frame == animFrame);
                     if (exist >= 0)
                     {
-                        if (animTrack.BrioKeyframes[exist].Kind == ActorFrameKind.DynamicAnimation && !string.IsNullOrWhiteSpace(animTrack.BrioKeyframes[exist].Note))
-                            ak.Note = animTrack.BrioKeyframes[exist].Note;
-                        ak.Easing = animTrack.BrioKeyframes[exist].Easing;
-                        animTrack.BrioKeyframes[exist] = ak;
+                        if (animAt.Keyframes[exist].Kind == ActorFrameKind.DynamicAnimation && !string.IsNullOrWhiteSpace(animAt.Keyframes[exist].Note))
+                            ak.Note = animAt.Keyframes[exist].Note;
+                        ak.Easing = animAt.Keyframes[exist].Easing;
+                        animAt.Keyframes[exist] = ak;
                     }
                     else
                     {
-                        animTrack.BrioKeyframes.Add(ak);
+                        animAt.Keyframes.Add(ak);
                     }
-                    animTrack.SortKeyframes();
-                    _brio.ResetAppliedState();
+                    animAt.SortKeyframes();
+                    _brio.ResetAppliedState(animAt);
                     SaveConfig();
-                    _chatGui.Print($"[GPoseCam] 已记录动态动作 {ak.Note} (ID:{ak.AnimationId}, {ak.AnimationSpeed:0.00}x) @ 第 {ak.Frame} 帧");
+                    _chatGui.Print($"[GPoseCam] 已记录 [{animAt.TrackName}] 动态动作 {ak.Note} (ID:{ak.AnimationId}, {ak.AnimationSpeed:0.00}x) @ 第 {ak.Frame} 帧");
                 }
                 else
                 {
-                    _chatGui.Print("[GPoseCam] 记录动态动作失败：请确认已进入 GPose 且已选中角色");
+                    _chatGui.Print($"[GPoseCam] 记录动态动作失败：请确认已进入 GPose 且 [{animAt.TrackName}] 目标存在");
                 }
                 break;
 
