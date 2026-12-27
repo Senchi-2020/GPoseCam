@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Numerics;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
@@ -339,6 +340,15 @@ public sealed unsafe class CameraEngine : IDisposable
         return _brio.CaptureKeyframe(actor, frame, note);
     }
 
+    public BrioPoseKeyframe? CaptureDynamicAnimationKeyframe(int frame, string note = "")
+    {
+        var actor = GetActiveActor();
+        if (actor == null)
+            return null;
+
+        return _brio.CaptureDynamicAnimationKeyframe(actor, frame, note);
+    }
+
     public void GenerateOrbitTemplate(float degrees, int totalFrames, int keyframeCount = 5)
     {
         var current = CaptureCurrentCamera(0);
@@ -484,6 +494,37 @@ public sealed unsafe class CameraEngine : IDisposable
             return;
 
         var track = _config.CurrentTrack;
+
+        // 非播放/倒计时状态下，一旦检测到用户在游戏画面内挪动视角/滚轮/WASD，立刻自动释放镜头控制权，绝不卡死
+        if (IsPreviewLocked && State != PlaybackState.Playing && State != PlaybackState.Countdown)
+        {
+            bool hasCamDelta =
+                MathF.Abs(camera->InputDeltaH) > 0.0005f ||
+                MathF.Abs(camera->InputDeltaV) > 0.0005f ||
+                MathF.Abs(camera->InputDeltaHAdjusted) > 0.0005f ||
+                MathF.Abs(camera->InputDeltaVAdjusted) > 0.0005f;
+
+            var io = ImGui.GetIO();
+            bool hasMouseCamMove = !io.WantCaptureMouse &&
+                (ImGui.IsMouseDragging(ImGuiMouseButton.Right, 2f) ||
+                 ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4f) ||
+                 MathF.Abs(io.MouseWheel) > 0.01f);
+
+            bool hasKeyCamMove = !io.WantCaptureKeyboard &&
+                (ImGui.IsKeyDown(ImGuiKey.W) ||
+                 ImGui.IsKeyDown(ImGuiKey.A) ||
+                 ImGui.IsKeyDown(ImGuiKey.S) ||
+                 ImGui.IsKeyDown(ImGuiKey.D));
+
+            if (hasCamDelta || hasMouseCamMove || hasKeyCamMove)
+            {
+                IsPreviewLocked = false;
+                State = PlaybackState.Idle;
+                StatusText = "GPose 就绪（已自动释放镜头）";
+                return;
+            }
+        }
+
         bool controlByTimeline = (State == PlaybackState.Playing || State == PlaybackState.Countdown || State == PlaybackState.Paused || IsPreviewLocked)
                                  && track.CameraTrackEnabled
                                  && track.Keyframes.Count > 0;

@@ -22,6 +22,12 @@ public enum TrackingSource
     FixedPoint = 2,
 }
 
+public enum ActorFrameKind
+{
+    StaticPose = 0,
+    DynamicAnimation = 1,
+}
+
 [Serializable]
 public class CameraKeyframe
 {
@@ -38,7 +44,16 @@ public class CameraKeyframe
 public class BrioPoseKeyframe
 {
     public int Frame { get; set; } = 0;
+    public ActorFrameKind Kind { get; set; } = ActorFrameKind.StaticPose;
     public string PoseJson { get; set; } = string.Empty;
+
+    // 动态动作（场景 A：读取/切换游戏角色 ActionTimeline 与倍速）
+    public ushort AnimationId { get; set; } = 0;
+    public ushort LipsOverrideId { get; set; } = 0;
+    public float AnimationSpeed { get; set; } = 1.0f;
+    public string AnimationName { get; set; } = string.Empty;
+
+    // 模型位移 / 旋转 / 缩放（静态与动态帧均支持平滑插值）
     public bool HasTransform { get; set; } = false;
     public Vector3 ModelPosition { get; set; }
     public Quaternion ModelRotation { get; set; } = Quaternion.Identity;
@@ -88,13 +103,13 @@ public class ZoomEffectSettings
 public class CameraTrack
 {
     public string Name { get; set; } = "未命名运镜";
-    public float Fps { get; set; } = 60f;
+    public float Fps { get; set; } = 12f;
     public bool Loop { get; set; } = false;
     public float CountdownSeconds { get; set; } = 3f;
     public bool HideUiDuringPlayback { get; set; } = true;
     public bool UseCatmullRomPath { get; set; } = true;
     public bool CameraTrackEnabled { get; set; } = true;
-    public int TimelineLengthFrames { get; set; } = 240;
+    public int TimelineLengthFrames { get; set; } = 72;
     public List<CameraKeyframe> Keyframes { get; set; } = new();
     public List<BrioPoseKeyframe> BrioKeyframes { get; set; } = new();
     public BrioTrackSettings Brio { get; set; } = new();
@@ -105,7 +120,7 @@ public class CameraTrack
     public int CameraTotalFrames => Keyframes.Count == 0 ? 0 : Keyframes.Max(k => k.Frame);
     public int BrioTotalFrames => BrioKeyframes.Count == 0 ? 0 : BrioKeyframes.Max(k => k.Frame);
     public int TotalFrames => Math.Max(CameraTotalFrames, BrioTotalFrames);
-    public int EffectiveTimelineLength => Math.Max(Math.Max(30, TimelineLengthFrames), TotalFrames + 30);
+    public int EffectiveTimelineLength => Math.Max(Math.Max(24, TimelineLengthFrames), TotalFrames + 12);
 
     public void SortKeyframes()
     {
@@ -117,6 +132,8 @@ public class CameraTrack
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
+    public bool AutoOpenOnEnterGPose { get; set; } = true;
+    public bool AutoCloseOnExitGPose { get; set; } = true;
     public CameraTrack CurrentTrack { get; set; } = new();
 }

@@ -16,6 +16,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly ICommandManager _commandManager;
     private readonly IFramework _framework;
+    private readonly IClientState _clientState;
     private readonly IChatGui _chatGui;
 
     public Configuration Config { get; }
@@ -25,12 +26,15 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem _windowSystem = new("GPoseCam");
     private readonly MainWindow _mainWindow;
 
+    private bool _wasInGPose;
+
     public Plugin(
         IDalamudPluginInterface pluginInterface,
         ICommandManager commandManager,
         IFramework framework,
         IGameInteropProvider interop,
         IClientState clientState,
+        IDataManager dataManager,
         ITargetManager targetManager,
         IObjectTable objectTable,
         IChatGui chatGui,
@@ -39,18 +43,23 @@ public sealed class Plugin : IDalamudPlugin
         _pluginInterface = pluginInterface;
         _commandManager = commandManager;
         _framework = framework;
+        _clientState = clientState;
         _chatGui = chatGui;
 
         Config = _pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         _storage = new PresetStorage(_pluginInterface.GetPluginConfigDirectory());
-        _brio = new BrioBridge(pluginInterface, pluginLog);
+        _brio = new BrioBridge(pluginInterface, dataManager, pluginLog);
         _engine = new CameraEngine(Config, interop, clientState, targetManager, objectTable, pluginLog, _brio);
         _mainWindow = new MainWindow(this, Config, _engine, _storage, clientState);
         _windowSystem.AddWindow(_mainWindow);
 
+        _wasInGPose = _clientState.IsGPosing;
+        if (_wasInGPose && Config.AutoOpenOnEnterGPose)
+            _mainWindow.IsOpen = true;
+
         var cmdInfo = new CommandInfo(OnCommand)
         {
-            HelpMessage = "打开/关闭 GPoseCam 运镜悬浮窗；支持 add / addpose / play / pause / stop / frame <N>",
+            HelpMessage = "打开/关闭 GPoseCam 运镜悬浮窗；支持 add / addpose / addanim / play / pause / stop / frame <N>",
         };
         _commandManager.AddHandler(MainCommand, cmdInfo);
         _commandManager.AddHandler(ShortCommand, cmdInfo);
@@ -70,6 +79,16 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnFrameworkUpdate(IFramework framework)
     {
+        bool inGPose = _clientState.IsGPosing;
+        if (inGPose != _wasInGPose)
+        {
+            _wasInGPose = inGPose;
+            if (inGPose && Config.AutoOpenOnEnterGPose)
+                _mainWindow.IsOpen = true;
+            else if (!inGPose && Config.AutoCloseOnExitGPose)
+                _mainWindow.IsOpen = false;
+        }
+
         _engine.OnFrameworkUpdate();
     }
 
@@ -125,12 +144,14 @@ public sealed class Plugin : IDalamudPlugin
         {
             case "add":
                 var track = Config.CurrentTrack;
-                int nextFrame = track.Keyframes.Count == 0 ? 0 : track.CameraTotalFrames + 60;
+                int step = Math.Max(1, (int)MathF.Round(track.Fps));
+                int nextFrame = track.Keyframes.Count == 0 ? 0 : track.CameraTotalFrames + step;
                 var kf = _engine.CaptureCurrentCamera(nextFrame, $"关键帧 {track.Keyframes.Count + 1}");
                 if (kf != null)
                 {
                     track.Keyframes.Add(kf);
                     track.SortKeyframes();
+                    _engine.IsPreviewLocked = false;
                     SaveConfig();
                     _chatGui.Print($"[GPoseCam] 已添加镜头关键帧（第 {kf.Frame} 帧，共 {track.Keyframes.Count} 个）");
                 }
@@ -156,16 +177,45 @@ public sealed class Plugin : IDalamudPlugin
                     poseTrack.SortKeyframes();
                     _brio.ResetAppliedState();
                     SaveConfig();
-                    _chatGui.Print($"[GPoseCam] 已记录 Brio 姿势关键帧（第 {bk.Frame} 帧，共 {poseTrack.BrioKeyframes.Count} 个）");
+                    _chatGui.Print($"[GPoseCam] 已记录 Brio 静态姿势（第 {bk.Frame} 帧，共 {poseTrack.BrioKeyframes.Count} 个）");
                 }
                 else
                 {
-                    _chatGui.Print("[GPoseCam] 记录 Brio 姿势失败：请确认已进入 GPose、已选中目标且 Brio 正在运行");
+                    _chatGui.Print("[GPoseCam] 记录静态姿势失败：请确认已进入 GPose、已选中目标且 Brio 正在运行");
+                }
+                break;
+
+            case "addanim":
+                var animTrack = Config.CurrentTrack;
+                int animFrame = Math.Max(0, (int)MathF.Round(_engine.CurrentFrame));
+                var ak = _engine.CaptureDynamicAnimationKeyframe(animFrame);
+                if (ak != null)
+                {
+                    int exist = animTrack.BrioKeyframes.FindIndex(k => k.Frame == animFrame);
+                    if (exist >= 0)
+                    {
+                        if (animTrack.BrioKeyframes[exist].Kind == ActorFrameKind.DynamicAnimation && !string.IsNullOrWhiteSpace(animTrack.BrioKeyframes[exist].Note))
+                            ak.Note = animTrack.BrioKeyframes[exist].Note;
+                        ak.Easing = animTrack.BrioKeyframes[exist].Easing;
+                        animTrack.BrioKeyframes[exist] = ak;
+                    }
+                    else
+                    {
+                        animTrack.BrioKeyframes.Add(ak);
+                    }
+                    animTrack.SortKeyframes();
+                    _brio.ResetAppliedState();
+                    SaveConfig();
+                    _chatGui.Print($"[GPoseCam] 已记录动态动作 {ak.Note} (ID:{ak.AnimationId}, {ak.AnimationSpeed:0.00}x) @ 第 {ak.Frame} 帧");
+                }
+                else
+                {
+                    _chatGui.Print("[GPoseCam] 记录动态动作失败：请确认已进入 GPose 且已选中角色");
                 }
                 break;
 
             case "play":
-                _engine.Play(useCountdown: true);
+                _engine.Play(useCountdown: true, hideUi: Config.CurrentTrack.HideUiDuringPlayback);
                 break;
 
             case "pause":
@@ -182,7 +232,7 @@ public sealed class Plugin : IDalamudPlugin
                 break;
 
             default:
-                _chatGui.Print("[GPoseCam] 可用指令：/gcam (开关窗口), add, addpose, play, pause, stop, frame <帧号>");
+                _chatGui.Print("[GPoseCam] 可用指令：/gcam (开关窗口), add, addpose, addanim, play, pause, stop, frame <帧号>");
                 break;
         }
     }

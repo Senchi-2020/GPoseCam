@@ -26,7 +26,7 @@ public sealed class TimelineWidget
     private readonly CameraEngine _engine;
     private readonly IClientState _clientState;
 
-    public float PixelsPerFrame { get; set; } = 16f;
+    public float PixelsPerFrame { get; set; } = 22f;
     public int SelectedCameraIndex { get; set; } = -1;
     public int SelectedBrioIndex { get; set; } = -1;
     public SelectedTrackKind ActiveSelection { get; set; } = SelectedTrackKind.None;
@@ -155,7 +155,7 @@ public sealed class TimelineWidget
         {
             if (UiTheme.PillToggleButton("释放镜头", true, UiTheme.AccentRed))
                 _engine.IsPreviewLocked = false;
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("归还 GPose 鼠标镜头控制权");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("归还 GPose 鼠标镜头控制权（在画面里直接拖鼠标或按 WASD 也会自动释放）");
         }
         else
         {
@@ -170,38 +170,48 @@ public sealed class TimelineWidget
         ImGui.SameLine();
 
         if (ImGui.Button(" - ##zoomOut", new Vector2(24f, 24f)))
-            PixelsPerFrame = Math.Clamp(PixelsPerFrame / 1.2f, 6f, 40f);
+            PixelsPerFrame = Math.Clamp(PixelsPerFrame / 1.2f, 6f, 44f);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("缩小时间轴（也可在网格上滚动鼠标滚轮）");
         ImGui.SameLine(0f, 3f);
         if (ImGui.Button(" + ##zoomIn", new Vector2(24f, 24f)))
-            PixelsPerFrame = Math.Clamp(PixelsPerFrame * 1.2f, 6f, 40f);
+            PixelsPerFrame = Math.Clamp(PixelsPerFrame * 1.2f, 6f, 44f);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("放大时间轴（也可在网格上滚动鼠标滚轮）");
 
         ImGui.SameLine();
         ImGui.TextDisabled($"{PixelsPerFrame:0}px/帧");
 
-        // 第二行：快捷打帧 + FPS + 总刻度长度 + 状态徽标
+        // 第二行：快捷打帧（镜头 / 静态姿势 / 动态动作）+ FPS(默认12) + 刻度
         int curFrameInt = Math.Max(0, (int)MathF.Round(_engine.CurrentFrame));
         ImGui.BeginDisabled(!_clientState.IsGPosing);
         if (UiTheme.PillToggleButton("+ 镜头帧", true, UiTheme.AccentCyan, 23f))
             AddOrOverwriteCameraKeyframe(track, curFrameInt);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("记录当前 GPose 机位到红线所在帧，记录后不锁镜头，可直接挪去拍下一帧");
 
         ImGui.SameLine(0f, 4f);
         bool brioAvail = _engine.Brio.IsAvailable;
         ImGui.BeginDisabled(!brioAvail);
-        if (UiTheme.PillToggleButton("+ Brio动作帧", brioAvail, UiTheme.AccentPurple, 23f))
-            AddOrOverwriteBrioKeyframe(track, curFrameInt);
+        if (UiTheme.PillToggleButton("+ 静态姿势", brioAvail, UiTheme.AccentPurple, 23f))
+            AddOrOverwriteBrioStaticKeyframe(track, curFrameInt);
         ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("通过 Brio 记录角色当前静止骨骼姿势与位移");
+
+        ImGui.SameLine(0f, 4f);
+        if (UiTheme.PillToggleButton("+ 动态动作", true, UiTheme.AccentAmber, 23f))
+            AddOrOverwriteDynamicAnimKeyframe(track, curFrameInt);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("记录角色当前正在播放的动态动画 ID 与倍速（支持技能/表情/Brio动画，0x可定格）");
         ImGui.EndDisabled();
 
         ImGui.SameLine(0f, 4f);
-        if (ImGui.Button("删除当前帧", new Vector2(0, 23f)))
+        if (ImGui.Button("删当前帧", new Vector2(0, 23f)))
             DeleteAtFrame(track, curFrameInt);
 
         ImGui.SameLine();
         ImGui.TextDisabled("| FPS:");
         ImGui.SameLine(0f, 4f);
-        foreach (var presetFps in new[] { 24f, 30f, 60f })
+        foreach (var presetFps in new[] { 12f, 24f, 30f, 60f })
         {
             bool active = MathF.Abs(track.Fps - presetFps) < 0.1f;
             if (UiTheme.PillToggleButton($"{presetFps:0}", active, UiTheme.AccentCyan, 23f))
@@ -213,21 +223,23 @@ public sealed class TimelineWidget
         }
 
         float fps = track.Fps;
-        ImGui.SetNextItemWidth(48);
+        ImGui.SetNextItemWidth(46);
         if (ImGui.InputFloat("##tlFps", ref fps, 0, 0, "%.0f"))
         {
             track.Fps = Math.Clamp(fps, 1f, 240f);
             _plugin.SaveConfig();
         }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("时间轴 FPS 只决定「1秒分几格方便插帧」，底层运镜插值始终是满帧丝滑的");
 
         ImGui.SameLine();
         ImGui.TextDisabled("刻度:");
         ImGui.SameLine(0f, 4f);
         int len = track.TimelineLengthFrames;
-        ImGui.SetNextItemWidth(54);
+        ImGui.SetNextItemWidth(52);
         if (ImGui.InputInt("##tlLen", ref len, 0, 0))
         {
-            track.TimelineLengthFrames = Math.Clamp(len, 30, 3600);
+            track.TimelineLengthFrames = Math.Clamp(len, 24, 3600);
             _plugin.SaveConfig();
         }
 
@@ -299,7 +311,7 @@ public sealed class TimelineWidget
         ImGui.SameLine(0f, 5f);
         ImGui.TextDisabled($"({track.Keyframes.Count})");
 
-        // Brio 动作轨道头
+        // 角色动作轨道头（静态姿势 + 动态动作）
         float yBrio = RulerHeight + CameraTrackHeight;
         draw.AddRectFilled(winPos + new Vector2(0f, yBrio + 1f), winPos + new Vector2(3f, yBrio + BrioTrackHeight - 1f),
             ImGui.GetColorU32(UiTheme.AccentPurple));
@@ -315,7 +327,7 @@ public sealed class TimelineWidget
             _plugin.SaveConfig();
         }
         ImGui.SameLine(0f, 6f);
-        ImGui.TextColored(UiTheme.AccentPurpleSoft, "Brio 动作");
+        ImGui.TextColored(UiTheme.AccentPurpleSoft, "角色动作");
         ImGui.SameLine(0f, 4f);
         ImGui.TextDisabled($"({track.BrioKeyframes.Count})");
 
@@ -350,7 +362,7 @@ public sealed class TimelineWidget
                 float oldPpf = PixelsPerFrame;
                 float anchorFrame = Math.Max(0f, (mouse.X - origin.X) / oldPpf);
                 float factor = io.MouseWheel > 0f ? 1.18f : 1f / 1.18f;
-                PixelsPerFrame = Math.Clamp(oldPpf * factor, 6f, 40f);
+                PixelsPerFrame = Math.Clamp(oldPpf * factor, 6f, 44f);
                 float mouseLocalX = mouse.X - canvasWinPos.X;
                 float targetScroll = Math.Max(0f, anchorFrame * PixelsPerFrame - mouseLocalX);
                 ImGui.SetScrollX(targetScroll);
@@ -403,7 +415,7 @@ public sealed class TimelineWidget
         uint colTrackBg1 = ImGui.GetColorU32(new Vector4(0.112f, 0.120f, 0.136f, 1f));
         uint colTrackBg2 = ImGui.GetColorU32(new Vector4(0.100f, 0.108f, 0.122f, 1f));
         uint colGridLine = ImGui.GetColorU32(new Vector4(0.21f, 0.225f, 0.255f, 0.65f));
-        uint colGrid5 = ImGui.GetColorU32(new Vector4(0.27f, 0.29f, 0.33f, 0.85f));
+        uint colGridMinor = ImGui.GetColorU32(new Vector4(0.27f, 0.29f, 0.33f, 0.85f));
         uint colGridSec = ImGui.GetColorU32(new Vector4(0.38f, 0.42f, 0.48f, 1f));
         uint colTextSec = ImGui.GetColorU32(new Vector4(0.84f, 0.90f, 0.96f, 1f));
         uint colTextFrame = ImGui.GetColorU32(new Vector4(0.60f, 0.64f, 0.70f, 1f));
@@ -415,34 +427,32 @@ public sealed class TimelineWidget
         float yCamEnd = yRulerEnd + CameraTrackHeight;
         float yBrioEnd = yCamEnd + BrioTrackHeight;
 
-        // 背景带
         draw.AddRectFilled(origin, new Vector2(origin.X + canvasWidth, yRulerEnd), colRulerBg);
         draw.AddRectFilled(new Vector2(origin.X, yRulerEnd), new Vector2(origin.X + canvasWidth, yCamEnd), colTrackBg1);
         draw.AddRectFilled(new Vector2(origin.X, yCamEnd), new Vector2(origin.X + canvasWidth, yBrioEnd), colTrackBg2);
 
-        // 水平分隔线
         draw.AddLine(new Vector2(origin.X, yRulerEnd), new Vector2(origin.X + canvasWidth, yRulerEnd), colGridSec);
         draw.AddLine(new Vector2(origin.X, yCamEnd), new Vector2(origin.X + canvasWidth, yCamEnd), colGridSec);
         draw.AddLine(new Vector2(origin.X, yBrioEnd), new Vector2(origin.X + canvasWidth, yBrioEnd), colGridSec);
 
         // 帧网格竖线 + 双行刻度文字
-        int labelStep = ppf >= 24f ? 1 : ppf >= 15f ? 3 : ppf >= 10f ? 5 : 10;
+        int labelStep = ppf >= 24f ? 1 : ppf >= 15f ? 2 : ppf >= 10f ? 4 : 6;
         int intFps = Math.Max(1, (int)MathF.Round(fps));
+        int halfFps = Math.Max(1, intFps / 2);
 
         for (int f = 0; f <= maxFrames; f++)
         {
             float x = origin.X + f * ppf;
             bool isSec = f % intFps == 0;
-            bool is5 = f % 5 == 0;
+            bool isHalf = f % halfFps == 0;
 
             draw.AddLine(
                 new Vector2(x, isSec ? origin.Y : yRulerEnd),
                 new Vector2(x, yBrioEnd),
-                isSec ? colGridSec : is5 ? colGrid5 : colGridLine,
+                isSec ? colGridSec : isHalf ? colGridMinor : colGridLine,
                 isSec ? 1.4f : 1f);
 
-            // 刻度尺小短刻度
-            if (!isSec && is5)
+            if (!isSec && isHalf)
                 draw.AddLine(new Vector2(x, yRulerEnd - 6f), new Vector2(x, yRulerEnd), colGridSec);
 
             if (isSec)
@@ -451,7 +461,7 @@ public sealed class TimelineWidget
                 draw.AddText(new Vector2(x + 2f, origin.Y + 19f), colTextFrame, f.ToString());
         }
 
-        // 起止蓝色工业边界线
+        // 起止蓝色边界线
         draw.AddRectFilled(new Vector2(origin.X - 1f, origin.Y), new Vector2(origin.X + 2.5f, yBrioEnd), colBlueBound);
         int endFrame = track.TotalFrames;
         if (endFrame > 0)
@@ -460,7 +470,7 @@ public sealed class TimelineWidget
             draw.AddRectFilled(new Vector2(xEnd - 1.5f, origin.Y), new Vector2(xEnd + 1.5f, yBrioEnd), colBlueBound);
         }
 
-        // 轨道 1：镜头区间条 + 精致菱形关键帧
+        // 轨道 1：镜头区间条 + 菱形关键帧
         if (track.Keyframes.Count >= 2)
         {
             int minF = track.Keyframes[0].Frame;
@@ -482,7 +492,7 @@ public sealed class TimelineWidget
             var kf = track.Keyframes[i];
             float cx = origin.X + kf.Frame * ppf + ppf * 0.5f;
             float cy = yRulerEnd + CameraTrackHeight * 0.5f;
-            float r = Math.Clamp(ppf * 0.38f, 6f, 9.5f);
+            float r = Math.Clamp(ppf * 0.36f, 6f, 9.5f);
             bool sel = i == SelectedCameraIndex && ActiveSelection == SelectedTrackKind.Camera;
 
             uint fillCol = ImGui.GetColorU32(sel
@@ -508,7 +518,7 @@ public sealed class TimelineWidget
                 borderCol, sel ? 1.8f : 1.3f);
         }
 
-        // 轨道 2：Brio 动作赛璐珞格（深暗主题紫灰卡片）
+        // 轨道 2：角色动作赛璐珞格（紫=静态姿势，琥珀橙=动态动作）
         for (int i = 0; i < track.BrioKeyframes.Count; i++)
         {
             var bk = track.BrioKeyframes[i];
@@ -522,23 +532,33 @@ public sealed class TimelineWidget
             float y1 = yCamEnd + 5f;
             float y2 = yBrioEnd - 5f;
             bool sel = i == SelectedBrioIndex && ActiveSelection == SelectedTrackKind.Brio;
+            bool isDyn = bk.Kind == ActorFrameKind.DynamicAnimation;
 
-            uint celBg = ImGui.GetColorU32(sel
-                ? new Vector4(0.30f, 0.22f, 0.42f, 1f)
-                : track.Brio.Enabled
-                    ? new Vector4(0.20f, 0.17f, 0.26f, 0.95f)
-                    : new Vector4(0.18f, 0.19f, 0.21f, 0.55f));
-            uint celBorder = ImGui.GetColorU32(sel
-                ? new Vector4(0.76f, 0.56f, 1.00f, 1f)
-                : new Vector4(0.36f, 0.28f, 0.48f, 0.95f));
+            Vector4 bgVec = !track.Brio.Enabled
+                ? new Vector4(0.18f, 0.19f, 0.21f, 0.55f)
+                : isDyn
+                    ? (sel ? new Vector4(0.38f, 0.27f, 0.14f, 1f) : new Vector4(0.25f, 0.19f, 0.12f, 0.95f))
+                    : (sel ? new Vector4(0.30f, 0.22f, 0.42f, 1f) : new Vector4(0.20f, 0.17f, 0.26f, 0.95f));
+
+            Vector4 borderVec = isDyn
+                ? (sel ? new Vector4(1.00f, 0.74f, 0.30f, 1f) : new Vector4(0.54f, 0.38f, 0.18f, 0.95f))
+                : (sel ? new Vector4(0.76f, 0.56f, 1.00f, 1f) : new Vector4(0.36f, 0.28f, 0.48f, 0.95f));
+
+            Vector4 stripeVec = isDyn ? UiTheme.AccentAmber : UiTheme.AccentPurple;
+
+            uint celBg = ImGui.GetColorU32(bgVec);
+            uint celBorder = ImGui.GetColorU32(borderVec);
             uint celText = ImGui.GetColorU32(track.Brio.Enabled ? UiTheme.TextMain : UiTheme.TextMuted);
 
             draw.AddRectFilled(new Vector2(x1, y1), new Vector2(x2, y2), celBg, 3f);
             draw.AddRect(new Vector2(x1, y1), new Vector2(x2, y2), celBorder, 3f, ImDrawFlags.None, sel ? 1.8f : 1f);
-            draw.AddRectFilled(new Vector2(x1, y1), new Vector2(Math.Min(x2, x1 + 4f), y2),
-                ImGui.GetColorU32(sel ? new Vector4(0.84f, 0.64f, 1f, 1f) : UiTheme.AccentPurple), 2f);
+            draw.AddRectFilled(new Vector2(x1, y1), new Vector2(Math.Min(x2, x1 + 4f), y2), ImGui.GetColorU32(stripeVec), 2f);
 
-            string label = string.IsNullOrWhiteSpace(bk.Note) ? $"{i + 1}" : bk.Note;
+            string baseName = string.IsNullOrWhiteSpace(bk.Note)
+                ? (isDyn ? BrioBridge.ShortAnimName(bk.AnimationName) : $"{i + 1}")
+                : bk.Note;
+            string label = isDyn ? $"[动] {baseName} ({bk.AnimationSpeed:0.#}x)" : $"[静] {baseName}";
+
             if (x2 - x1 >= 14f)
             {
                 draw.PushClipRect(new Vector2(x1 + 5f, y1), new Vector2(x2 - 2f, y2), true);
@@ -547,7 +567,7 @@ public sealed class TimelineWidget
             }
         }
 
-        // 红色当前帧游标（淡红列 + 锐利红竖线 + 顶部胶囊帧号）
+        // 红色当前帧游标
         int curRounded = (int)MathF.Round(_engine.CurrentFrame);
         float curX = origin.X + curRounded * ppf;
         float lineX = curX + ppf * 0.5f;
@@ -561,7 +581,7 @@ public sealed class TimelineWidget
         draw.AddText(new Vector2(badgeX + (badgeW - ImGui.CalcTextSize(curLabel).X) * 0.5f, origin.Y + 2f),
             ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f)), curLabel);
 
-        // 鼠标交互：点击/拖动关键帧或拖动红线游标
+        // 鼠标交互：单击网格仅移红线（不锁镜头），拖拽红线才开启实时预览（且挪鼠标会自动释放）
         int hoverFrame = Math.Clamp((int)MathF.Floor((mouse.X - origin.X) / ppf), 0, maxFrames);
 
         if (isHovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
@@ -578,7 +598,7 @@ public sealed class TimelineWidget
                 else
                 {
                     _isScrubbing = true;
-                    _engine.SeekFrame(hoverFrame, lockPreview: true);
+                    _engine.SeekFrame(hoverFrame, lockPreview: false);
                 }
             }
             else if (mouse.Y >= yCamEnd && mouse.Y < yBrioEnd)
@@ -593,13 +613,13 @@ public sealed class TimelineWidget
                 else
                 {
                     _isScrubbing = true;
-                    _engine.SeekFrame(hoverFrame, lockPreview: true);
+                    _engine.SeekFrame(hoverFrame, lockPreview: false);
                 }
             }
             else
             {
                 _isScrubbing = true;
-                _engine.SeekFrame(hoverFrame, lockPreview: true);
+                _engine.SeekFrame(hoverFrame, lockPreview: false);
             }
         }
 
@@ -662,8 +682,11 @@ public sealed class TimelineWidget
             if (ImGui.MenuItem("在此帧打镜头关键帧", _clientState.IsGPosing))
                 AddOrOverwriteCameraKeyframe(track, _contextMenuFrame);
 
-            if (ImGui.MenuItem("在此帧记录 Brio 姿势", _clientState.IsGPosing && _engine.Brio.IsAvailable))
-                AddOrOverwriteBrioKeyframe(track, _contextMenuFrame);
+            if (ImGui.MenuItem("在此帧记录静态姿势 (Brio)", _clientState.IsGPosing && _engine.Brio.IsAvailable))
+                AddOrOverwriteBrioStaticKeyframe(track, _contextMenuFrame);
+
+            if (ImGui.MenuItem("在此帧记录动态动作 (动画+倍速)", _clientState.IsGPosing))
+                AddOrOverwriteDynamicAnimKeyframe(track, _contextMenuFrame);
 
             ImGui.Separator();
 
@@ -676,7 +699,7 @@ public sealed class TimelineWidget
             }
 
             int brioAt = track.BrioKeyframes.FindIndex(k => k.Frame == _contextMenuFrame);
-            if (ImGui.MenuItem("删除此帧 Brio 姿势", brioAt >= 0))
+            if (ImGui.MenuItem("删除此帧角色动作", brioAt >= 0))
             {
                 track.BrioKeyframes.RemoveAt(brioAt);
                 ClearSelectionIfTrack(SelectedTrackKind.Brio);
@@ -697,11 +720,11 @@ public sealed class TimelineWidget
         if (ActiveSelection == SelectedTrackKind.Camera && SelectedCameraIndex >= 0 && SelectedCameraIndex < track.Keyframes.Count)
         {
             var kf = track.Keyframes[SelectedCameraIndex];
-            ImGui.TextColored(UiTheme.AccentCyanSoft, $"[镜头帧 #{SelectedCameraIndex + 1}]");
+            ImGui.TextColored(UiTheme.AccentCyanSoft, $"[镜头 #{SelectedCameraIndex + 1}]");
             ImGui.SameLine();
 
             int f = kf.Frame;
-            ImGui.SetNextItemWidth(62f);
+            ImGui.SetNextItemWidth(60f);
             if (ImGui.InputInt("帧##qiCamF", ref f, 0, 0))
             {
                 kf.Frame = Math.Max(0, f);
@@ -712,7 +735,7 @@ public sealed class TimelineWidget
 
             ImGui.SameLine();
             float fovDeg = kf.FoVRadians * (180f / MathF.PI);
-            ImGui.SetNextItemWidth(58f);
+            ImGui.SetNextItemWidth(56f);
             if (ImGui.DragFloat("FOV##qiCamFov", ref fovDeg, 0.3f, 5f, 130f, "%.1f°"))
             {
                 kf.FoVRadians = fovDeg * (MathF.PI / 180f);
@@ -721,7 +744,7 @@ public sealed class TimelineWidget
 
             ImGui.SameLine();
             float roll = kf.RollDegrees;
-            ImGui.SetNextItemWidth(56f);
+            ImGui.SetNextItemWidth(54f);
             if (ImGui.DragFloat("倾斜##qiCamRoll", ref roll, 0.5f, -180f, 180f, "%.1f°"))
             {
                 kf.RollDegrees = roll;
@@ -771,11 +794,13 @@ public sealed class TimelineWidget
         else if (ActiveSelection == SelectedTrackKind.Brio && SelectedBrioIndex >= 0 && SelectedBrioIndex < track.BrioKeyframes.Count)
         {
             var bk = track.BrioKeyframes[SelectedBrioIndex];
-            ImGui.TextColored(UiTheme.AccentPurpleSoft, $"[Brio帧 #{SelectedBrioIndex + 1}]");
+            bool isDyn = bk.Kind == ActorFrameKind.DynamicAnimation;
+            ImGui.TextColored(isDyn ? UiTheme.AccentAmber : UiTheme.AccentPurpleSoft,
+                isDyn ? $"[动态 #{SelectedBrioIndex + 1}]" : $"[静态 #{SelectedBrioIndex + 1}]");
             ImGui.SameLine();
 
             int f = bk.Frame;
-            ImGui.SetNextItemWidth(62f);
+            ImGui.SetNextItemWidth(58f);
             if (ImGui.InputInt("帧##qiBrF", ref f, 0, 0))
             {
                 bk.Frame = Math.Max(0, f);
@@ -785,10 +810,34 @@ public sealed class TimelineWidget
                 _plugin.SaveConfig();
             }
 
+            if (isDyn)
+            {
+                ImGui.SameLine();
+                int animId = bk.AnimationId;
+                ImGui.SetNextItemWidth(62f);
+                if (ImGui.InputInt("ID##qiAnimId", ref animId, 0, 0))
+                {
+                    bk.AnimationId = (ushort)Math.Clamp(animId, 0, 65535);
+                    bk.AnimationName = _engine.Brio.ResolveAnimationName(bk.AnimationId);
+                    _engine.Brio.ResetAppliedState();
+                    _plugin.SaveConfig();
+                }
+
+                ImGui.SameLine();
+                float spd = bk.AnimationSpeed;
+                ImGui.SetNextItemWidth(68f);
+                if (ImGui.DragFloat("倍速##qiAnimSpd", ref spd, 0.05f, 0f, 3f, "%.2fx"))
+                {
+                    bk.AnimationSpeed = Math.Clamp(spd, 0f, 5f);
+                    _engine.Brio.ResetAppliedState();
+                    _plugin.SaveConfig();
+                }
+            }
+
             ImGui.SameLine();
             int ease = (int)bk.Easing;
-            ImGui.SetNextItemWidth(124f);
-            if (ImGui.Combo("位移缓动##qiBrEase", ref ease, EasingNames, EasingNames.Length))
+            ImGui.SetNextItemWidth(isDyn ? 102f : 120f);
+            if (ImGui.Combo("##qiBrEase", ref ease, EasingNames, EasingNames.Length))
             {
                 bk.Easing = (EasingType)ease;
                 _plugin.SaveConfig();
@@ -796,18 +845,21 @@ public sealed class TimelineWidget
 
             ImGui.SameLine();
             string note = bk.Note;
-            ImGui.SetNextItemWidth(120f);
-            if (ImGui.InputTextWithHint("##qiBrNote", "格子名称/备注", ref note, 32))
+            ImGui.SetNextItemWidth(isDyn ? 86f : 120f);
+            if (ImGui.InputTextWithHint("##qiBrNote", "名称/备注", ref note, 32))
             {
                 bk.Note = note;
                 _plugin.SaveConfig();
             }
 
             ImGui.SameLine();
-            ImGui.BeginDisabled(!_clientState.IsGPosing || !_engine.Brio.IsAvailable || _engine.GetActiveActor() == null);
-            if (ImGui.Button("覆盖姿势##qiBrOv"))
+            bool canOv = _clientState.IsGPosing && _engine.GetActiveActor() != null && (isDyn || _engine.Brio.IsAvailable);
+            ImGui.BeginDisabled(!canOv);
+            if (ImGui.Button(isDyn ? "覆盖动作##qiBrOv" : "覆盖姿势##qiBrOv"))
             {
-                var captured = _engine.CaptureBrioKeyframe(bk.Frame, bk.Note);
+                var captured = isDyn
+                    ? _engine.CaptureDynamicAnimationKeyframe(bk.Frame, bk.Note)
+                    : _engine.CaptureBrioKeyframe(bk.Frame, bk.Note);
                 if (captured != null)
                 {
                     captured.Easing = bk.Easing;
@@ -830,7 +882,7 @@ public sealed class TimelineWidget
         else
         {
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 2f);
-            ImGui.TextColored(UiTheme.TextMuted, "点击时间轴上的青色菱形或紫色动作格可在此直接微调参数  ·  滚轮缩放时间轴  ·  Shift+滚轮/中键拖拽平移  ·  右键网格快捷打帧");
+            ImGui.TextColored(UiTheme.TextMuted, "打帧后不会锁镜头，可随时挪视角拍下一帧  ·  滚轮缩放时间轴  ·  Shift+滚轮/中键拖拽平移  ·  右键网格快捷打帧");
         }
 
         ImGui.EndChild();
@@ -874,10 +926,11 @@ public sealed class TimelineWidget
 
         track.SortKeyframes();
         SelectCamera(track.Keyframes.IndexOf(kf));
+        _engine.IsPreviewLocked = false; // 记录完立刻保持自由控制，方便挪去拍下一帧
         _plugin.SaveConfig();
     }
 
-    private void AddOrOverwriteBrioKeyframe(CameraTrack track, int frame)
+    private void AddOrOverwriteBrioStaticKeyframe(CameraTrack track, int frame)
     {
         var bk = _engine.CaptureBrioKeyframe(frame, $"{track.BrioKeyframes.Count + 1}");
         if (bk == null)
@@ -887,6 +940,31 @@ public sealed class TimelineWidget
         if (exist >= 0)
         {
             bk.Note = track.BrioKeyframes[exist].Note;
+            bk.Easing = track.BrioKeyframes[exist].Easing;
+            track.BrioKeyframes[exist] = bk;
+        }
+        else
+        {
+            track.BrioKeyframes.Add(bk);
+        }
+
+        track.SortKeyframes();
+        SelectBrio(track.BrioKeyframes.IndexOf(bk));
+        _engine.Brio.ResetAppliedState();
+        _plugin.SaveConfig();
+    }
+
+    private void AddOrOverwriteDynamicAnimKeyframe(CameraTrack track, int frame)
+    {
+        var bk = _engine.CaptureDynamicAnimationKeyframe(frame);
+        if (bk == null)
+            return;
+
+        int exist = track.BrioKeyframes.FindIndex(k => k.Frame == frame);
+        if (exist >= 0)
+        {
+            if (track.BrioKeyframes[exist].Kind == ActorFrameKind.DynamicAnimation && !string.IsNullOrWhiteSpace(track.BrioKeyframes[exist].Note))
+                bk.Note = track.BrioKeyframes[exist].Note;
             bk.Easing = track.BrioKeyframes[exist].Easing;
             track.BrioKeyframes[exist] = bk;
         }
