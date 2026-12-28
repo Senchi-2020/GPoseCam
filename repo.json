@@ -16,7 +16,7 @@
                      "brio",
                      "utility"
                  ],
-        "LastUpdate":  1798454067,
+        "LastUpdate":  1798458382,
         "DownloadLinkInstall":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/GPoseCam/latest.zip",
         "DownloadLinkUpdate":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/GPoseCam/latest.zip",
         "DownloadLinkTesting":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/GPoseCam/latest.zip"
@@ -36,7 +36,7 @@
                      "roll",
                      "utility"
                  ],
-        "LastUpdate":  1798454068,
+        "LastUpdate":  1798458384,
         "DownloadLinkInstall":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/AutoRoll/latest.zip",
         "DownloadLinkUpdate":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/AutoRoll/latest.zip",
         "DownloadLinkTesting":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/AutoRoll/latest.zip"
@@ -45,8 +45,8 @@
         "Author":  "Senchi-2020",
         "Name":  "EorzeaArcade",
         "InternalName":  "EorzeaArcade",
-        "AssemblyVersion":  "1.1.0.0",
-        "Description":  "基于 Radmin VPN 局域网直连的 FF14 联机小游戏大厅，内置三款游戏：① FF14 职业技能版《炸飞机》；② 现代特工风《代号拆弹：双线协议》（含参数预设/符号盘/剪线/按钮/迷宫/摩尔斯/记忆/密码）；③《艾欧泽亚茶绘室》（1~4 人自由茶绘 + 可选你画我猜，支持多图层、缩放平移、独立撤销、FF14 印章、导出 PNG）。",
+        "AssemblyVersion":  "1.2.0.0",
+        "Description":  "基于 Radmin VPN 局域网直连的 FF14 联机小游戏大厅，内置三款游戏：① FF14 职业技能版《炸飞机》；② 现代特工风《代号拆弹：双线协议》（含参数预设/符号盘/剪线/按钮/迷宫/摩尔斯/记忆/密码）；③《艾欧泽亚茶绘室》（1~4 人自由茶绘 + 可选你画我猜，含 3 独立图层/不透明度、画世界 Pro 笔刷库与编辑器、柳叶笔/抖动修正/油漆桶/吸管/锐利文字/高斯模糊/3模式液化/取消撤回/3页FF14印章/导出 PNG）。",
         "Punchline":  "FF14 联机小游戏大厅（炸飞机 / 双人拆弹 / 茶绘室\u0026你画我猜）",
         "RepoUrl":  "https://github.com/Senchi-2020/GPoseCam",
         "ApplicableVersion":  "any",
@@ -58,9 +58,10 @@
                      "lan",
                      "utility"
                  ],
-        "LastUpdate":  1798454071,
+        "LastUpdate":  1798458386,
         "DownloadLinkInstall":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/EorzeaArcade/latest.zip",
         "DownloadLinkUpdate":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/EorzeaArcade/latest.zip",
-        "DownloadLinkTesting":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/EorzeaArcade/latest.zip"
+        "DownloadLinkTesting":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/EorzeaArcade/latest.zip",
+        "IconUrl":  "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/EorzeaArcade/icon.png"
     }
 ]

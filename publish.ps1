@@ -78,8 +78,15 @@ function Build-And-PackPlugin {
 
     $unixNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $downloadUrl = "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/$Name/latest.zip"
+    $iconUrl = ""
+    $iconSrc = Join-Path $ProjectDir "icon.png"
+    if (Test-Path $iconSrc) {
+        $iconDst = Join-Path $root "plugins\$Name\icon.png"
+        Copy-Item -Path $iconSrc -Destination $iconDst -Force
+        $iconUrl = "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/$Name/icon.png"
+    }
 
-    return [ordered]@{
+    $entry = [ordered]@{
         Author              = $manifest.Author
         Name                = $manifest.Name
         InternalName        = $manifest.InternalName
@@ -95,11 +102,15 @@ function Build-And-PackPlugin {
         DownloadLinkUpdate  = $downloadUrl
         DownloadLinkTesting = $downloadUrl
     }
+    if (-not [string]::IsNullOrEmpty($iconUrl)) {
+        $entry.IconUrl = $iconUrl
+    }
+    return $entry
 }
 
 $gposeEntry = Build-And-PackPlugin -Name "GPoseCam" -ProjectDir $root -NewVersion $GPoseCamVersion
 $autoRollEntry = Build-And-PackPlugin -Name "AutoRoll" -ProjectDir "D:\FF14Plugins\AutoRoll" -NewVersion $AutoRollVersion
-$arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json")
+$arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json", "icon.png")
 
 $repoJsonPath = Join-Path $root "repo.json"
 $repoArray = @($gposeEntry, $autoRollEntry, $arcadeEntry)
