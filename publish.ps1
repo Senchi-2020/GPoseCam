@@ -22,6 +22,7 @@ if (-not (Test-Path $dotnet)) {
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $env:NUGET_PACKAGES = "D:\Dev\nuget-cache"
 $env:DOTNET_CLI_HOME = "D:\Dev\dotnet-home"
+$releaseTag = "rel-" + (Get-Date -Format "yyyyMMdd-HHmmss")
 
 function Build-And-PackPlugin {
     param(
@@ -58,6 +59,29 @@ function Build-And-PackPlugin {
 
     $dllOut = Join-Path $ProjectDir "bin\Release\$Name.dll"
     $jsonOut = Join-Path $ProjectDir "bin\Release\$Name.json"
+    $unixNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $downloadUrl = "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@$releaseTag/plugins/$Name/latest.zip"
+    $iconUrl = ""
+    $iconSrc = Join-Path $ProjectDir "icon.png"
+    if (Test-Path $iconSrc) {
+        $iconDst = Join-Path $root "plugins\$Name\icon.png"
+        New-Item -ItemType Directory -Force -Path (Split-Path $iconDst) | Out-Null
+        Copy-Item -Path $iconSrc -Destination $iconDst -Force
+        $iconUrl = "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@$releaseTag/plugins/$Name/icon.png"
+
+        # 同步写入本地 manifest 的 IconUrl，让本地开发版与压缩包内均直接显示图标
+        $mText = [System.IO.File]::ReadAllText($manifestPath, $utf8NoBom)
+        $mObj = $mText | ConvertFrom-Json
+        if ($mObj.PSObject.Properties["IconUrl"]) {
+            $mObj.IconUrl = $iconUrl
+        } else {
+            $mObj | Add-Member -NotePropertyName "IconUrl" -NotePropertyValue $iconUrl
+        }
+        [System.IO.File]::WriteAllText($manifestPath, ($mObj | ConvertTo-Json -Depth 10), $utf8NoBom)
+        Copy-Item -Path $manifestPath -Destination $jsonOut -Force
+        $manifest = $mObj
+    }
+
     $packFiles = @($dllOut, $jsonOut)
     foreach ($extra in $ExtraFiles) {
         $extraPath = Join-Path $ProjectDir "bin\Release\$extra"
@@ -75,16 +99,6 @@ function Build-And-PackPlugin {
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
     Compress-Archive -Path $packFiles -DestinationPath $zipPath -CompressionLevel Optimal
     Write-Host "[publish] 已生成 $zipPath" -ForegroundColor Green
-
-    $unixNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $downloadUrl = "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/$Name/latest.zip"
-    $iconUrl = ""
-    $iconSrc = Join-Path $ProjectDir "icon.png"
-    if (Test-Path $iconSrc) {
-        $iconDst = Join-Path $root "plugins\$Name\icon.png"
-        Copy-Item -Path $iconSrc -Destination $iconDst -Force
-        $iconUrl = "https://raw.githubusercontent.com/Senchi-2020/GPoseCam/main/plugins/$Name/icon.png"
-    }
 
     $entry = [ordered]@{
         Author              = $manifest.Author
@@ -120,9 +134,25 @@ Write-Host "[publish] 已更新 repo.json（GPoseCam v$($gposeEntry.AssemblyVers
 
 if ($Push) {
     git add -A
-    git commit -m "Update plugins: GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion)"
+    git commit -m "Update plugins ($releaseTag): GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion)"
+    git tag $releaseTag
     git push origin main
-    Write-Host "[publish] 已推送到 GitHub！" -ForegroundColor Green
+    if ($LASTEXITCODE -ne 0) {
+        Start-Sleep -Seconds 2
+        git push origin main
+    }
+    git push origin $releaseTag
+    if ($LASTEXITCODE -ne 0) {
+        Start-Sleep -Seconds 2
+        git push origin $releaseTag
+    }
+    try {
+        Invoke-WebRequest -Uri "https://purge.jsdelivr.net/gh/Senchi-2020/GPoseCam@main/repo.json" -TimeoutSec 8 -UseBasicParsing | Out-Null
+        Write-Host "[publish] 已刷新 jsDelivr repo.json 缓存！" -ForegroundColor Green
+    } catch {
+        Write-Host "[publish] 缓存刷新跳过：$($_.Exception.Message)" -ForegroundColor Yellow
+    }
+    Write-Host "[publish] 已推送到 GitHub（标签：$releaseTag）！" -ForegroundColor Green
 } else {
     Write-Host ""
     Write-Host "下一步执行以下命令发布到 GitHub：" -ForegroundColor Yellow
