@@ -2,6 +2,7 @@
     [string]$Version = "",
     [string]$GPoseCamVersion = "",
     [string]$AutoRollVersion = "",
+    [string]$EorzeaArcadeVersion = "",
     [switch]$Push
 )
 
@@ -26,7 +27,8 @@ function Build-And-PackPlugin {
     param(
         [string]$Name,
         [string]$ProjectDir,
-        [string]$NewVersion
+        [string]$NewVersion,
+        [string[]]$ExtraFiles = @()
     )
 
     $csprojPath = Join-Path $ProjectDir "$Name.csproj"
@@ -56,9 +58,22 @@ function Build-And-PackPlugin {
 
     $dllOut = Join-Path $ProjectDir "bin\Release\$Name.dll"
     $jsonOut = Join-Path $ProjectDir "bin\Release\$Name.json"
+    $packFiles = @($dllOut, $jsonOut)
+    foreach ($extra in $ExtraFiles) {
+        $extraPath = Join-Path $ProjectDir "bin\Release\$extra"
+        if (-not (Test-Path $extraPath)) {
+            throw "缺少附加文件：$extraPath"
+        }
+        $packFiles += $extraPath
+    }
+    foreach ($pf in $packFiles) {
+        if (-not (Test-Path $pf)) {
+            throw "缺少打包文件：$pf"
+        }
+    }
     New-Item -ItemType Directory -Force -Path (Split-Path $zipPath) | Out-Null
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-    Compress-Archive -Path @($dllOut, $jsonOut) -DestinationPath $zipPath -CompressionLevel Optimal
+    Compress-Archive -Path $packFiles -DestinationPath $zipPath -CompressionLevel Optimal
     Write-Host "[publish] 已生成 $zipPath" -ForegroundColor Green
 
     $unixNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -84,16 +99,17 @@ function Build-And-PackPlugin {
 
 $gposeEntry = Build-And-PackPlugin -Name "GPoseCam" -ProjectDir $root -NewVersion $GPoseCamVersion
 $autoRollEntry = Build-And-PackPlugin -Name "AutoRoll" -ProjectDir "D:\FF14Plugins\AutoRoll" -NewVersion $AutoRollVersion
+$arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json")
 
 $repoJsonPath = Join-Path $root "repo.json"
-$repoArray = @($gposeEntry, $autoRollEntry)
+$repoArray = @($gposeEntry, $autoRollEntry, $arcadeEntry)
 $repoJson = ConvertTo-Json -InputObject $repoArray -Depth 10
 [System.IO.File]::WriteAllText($repoJsonPath, $repoJson, $utf8NoBom)
-Write-Host "[publish] 已更新 repo.json（GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion)）" -ForegroundColor Green
+Write-Host "[publish] 已更新 repo.json（GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion)）" -ForegroundColor Green
 
 if ($Push) {
     git add -A
-    git commit -m "Update plugins: GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion)"
+    git commit -m "Update plugins: GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion)"
     git push origin main
     Write-Host "[publish] 已推送到 GitHub！" -ForegroundColor Green
 } else {
@@ -102,5 +118,5 @@ if ($Push) {
     Write-Host "  git add -A"
     Write-Host "  git commit -m `"Update plugins`""
     Write-Host "  git push origin main"
-    Write-Host "（或下次直接运行 .\publish.ps1 -GPoseCamVersion `"1.1.1.0`" -AutoRollVersion `"1.0.1.0`" -Push）"
+    Write-Host "（或下次直接运行 .\publish.ps1 -GPoseCamVersion `"1.1.1.0`" -AutoRollVersion `"1.0.1.0`" -EorzeaArcadeVersion `"1.0.1.0`" -Push）"
 }
