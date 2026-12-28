@@ -124,7 +124,7 @@ function Build-And-PackPlugin {
 
 $gposeEntry = Build-And-PackPlugin -Name "GPoseCam" -ProjectDir $root -NewVersion $GPoseCamVersion
 $autoRollEntry = Build-And-PackPlugin -Name "AutoRoll" -ProjectDir "D:\FF14Plugins\AutoRoll" -NewVersion $AutoRollVersion
-$arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json", "icon.png")
+$arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json", "icon.png", "Glasswork.dll", "Glasswork.Glass.dll", "Glasswork.Backend.dll", "Glasswork.Dalamud.dll")
 
 $repoJsonPath = Join-Path $root "repo.json"
 $repoArray = @($gposeEntry, $autoRollEntry, $arcadeEntry)
