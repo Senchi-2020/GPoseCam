@@ -29,7 +29,8 @@ function Build-And-PackPlugin {
         [string]$Name,
         [string]$ProjectDir,
         [string]$NewVersion,
-        [string[]]$ExtraFiles = @()
+        [string[]]$ExtraFiles = @(),
+        [string[]]$ExtraDirs = @()
     )
 
     $csprojPath = Join-Path $ProjectDir "$Name.csproj"
@@ -96,8 +97,27 @@ function Build-And-PackPlugin {
         }
     }
     New-Item -ItemType Directory -Force -Path (Split-Path $zipPath) | Out-Null
-    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-    Compress-Archive -Path $packFiles -DestinationPath $zipPath -CompressionLevel Optimal
+    $stageDir = Join-Path $root "plugins\$Name\_stage"
+    if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+    try {
+        foreach ($pf in $packFiles) {
+            Copy-Item -Path $pf -Destination $stageDir -Force
+        }
+        foreach ($ed in $ExtraDirs) {
+            $edSrc = Join-Path $ProjectDir "bin\Release\$ed"
+            if (-not (Test-Path $edSrc)) {
+                throw "缺少附加目录：$edSrc"
+            }
+            $edDst = Join-Path $stageDir $ed
+            New-Item -ItemType Directory -Force -Path $edDst | Out-Null
+            Copy-Item -Path (Join-Path $edSrc "*") -Destination $edDst -Recurse -Force
+        }
+        if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+        Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
+    } finally {
+        if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
+    }
     Write-Host "[publish] 已生成 $zipPath" -ForegroundColor Green
 
     $entry = [ordered]@{
@@ -124,7 +144,7 @@ function Build-And-PackPlugin {
 
 $gposeEntry = Build-And-PackPlugin -Name "GPoseCam" -ProjectDir $root -NewVersion $GPoseCamVersion
 $autoRollEntry = Build-And-PackPlugin -Name "AutoRoll" -ProjectDir "D:\FF14Plugins\AutoRoll" -NewVersion $AutoRollVersion
-$arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json", "icon.png", "Glasswork.dll", "Glasswork.Glass.dll", "Glasswork.Backend.dll", "Glasswork.Dalamud.dll")
+$arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json", "icon.png", "Glasswork.dll", "Glasswork.Glass.dll", "Glasswork.Backend.dll", "Glasswork.Dalamud.dll") -ExtraDirs @("Games\SpireCoop\Data")
 
 $repoJsonPath = Join-Path $root "repo.json"
 $repoArray = @($gposeEntry, $autoRollEntry, $arcadeEntry)
