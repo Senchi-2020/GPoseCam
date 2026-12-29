@@ -16,10 +16,10 @@
                      "brio",
                      "utility"
                  ],
-        "LastUpdate":  1798477223,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/GPoseCam/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/GPoseCam/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/GPoseCam/latest.zip"
+        "LastUpdate":  1798541587,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/GPoseCam/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/GPoseCam/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/GPoseCam/latest.zip"
     },
     {
         "Author":  "Senchi-2020",
@@ -36,17 +36,17 @@
                      "roll",
                      "utility"
                  ],
-        "LastUpdate":  1798477224,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/AutoRoll/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/AutoRoll/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/AutoRoll/latest.zip"
+        "LastUpdate":  1798541589,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/AutoRoll/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/AutoRoll/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/AutoRoll/latest.zip"
     },
     {
         "Author":  "Senchi-2020",
         "Name":  "EorzeaArcade",
         "InternalName":  "EorzeaArcade",
-        "AssemblyVersion":  "1.5.0.0",
-        "Description":  "基于 Radmin VPN 局域网直连的 FF14 联机小游戏大厅（Glasswork 实时折射毛玻璃 7 款主题 + 可记忆窗口折叠），内置四款游戏：① FF14 职业技能版《炸飞机》；② 现代特工风《代号拆弹：双线协议》（8 分钟限时）；③《艾欧泽亚茶绘室》（1~4 人自由茶绘 + 可选你画我猜）；④《艾欧泽亚尖塔：三幕双人肉鸽爬塔》（暗黑骑士/黑魔法师/蝰蛇剑士，海德林祝福开局、中段宝箱、BOSS 遗物质变、宠物 Q 版立绘、真实 FF14 技能图标卡牌、受击抖动/闪光/飘字/斩击特效）。",
+        "AssemblyVersion":  "1.6.0.0",
+        "Description":  "基于 Radmin VPN 局域网直连的 FF14 联机小游戏大厅（Glasswork 实时折射毛玻璃 7 款主题 + 可记忆窗口折叠），内置四款游戏：① FF14 职业技能版《炸飞机》；② 现代特工风《代号拆弹：双线协议》（8 分钟限时）；③《艾欧泽亚茶绘室》（1~4 人自由茶绘 + 可选你画我猜）；④《艾欧泽亚尖塔：四坦肉鸽爬塔》（骑士/战士/暗黑骑士/绝枪战士 0.1 精度全技能还原、1-2-3 连击变招、四大治疗神龛 29 项全队通用祝福、第三幕最终 BOSS 哈迪斯九宫幻卡立绘、暗黑骑士手绘立绘与两行式战斗排布、受击抖动/闪光/飘字/斩击特效）。",
         "Punchline":  "FF14 联机小游戏大厅（炸飞机 / 双人拆弹 / 茶绘室 / 艾欧泽亚尖塔）",
         "RepoUrl":  "https://github.com/Senchi-2020/GPoseCam",
         "ApplicableVersion":  "any",
@@ -58,10 +58,10 @@
                      "lan",
                      "utility"
                  ],
-        "LastUpdate":  1798477229,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/EorzeaArcade/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/EorzeaArcade/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/EorzeaArcade/latest.zip",
-        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-010019/plugins/EorzeaArcade/icon.png"
+        "LastUpdate":  1798541597,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/EorzeaArcade/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/EorzeaArcade/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/EorzeaArcade/latest.zip",
+        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261229-185304/plugins/EorzeaArcade/icon.png"
     }
 ]
