@@ -3,6 +3,7 @@
     [string]$GPoseCamVersion = "",
     [string]$AutoRollVersion = "",
     [string]$EorzeaArcadeVersion = "",
+    [string]$EorzeaAdventureVersion = "",
     [switch]$Push
 )
 
@@ -23,6 +24,19 @@ $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $env:NUGET_PACKAGES = "D:\Dev\nuget-cache"
 $env:DOTNET_CLI_HOME = "D:\Dev\dotnet-home"
 $releaseTag = "rel-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+
+$hooksRoot = Join-Path $env:AppData "XIVLauncherCN\addon\Hooks"
+$latestHooks = $null
+if (Test-Path $hooksRoot) {
+    $latestHooksDir = Get-ChildItem $hooksRoot -Directory |
+        Where-Object { $_.Name -ne "dev" -and (Test-Path (Join-Path $_.FullName "Dalamud.dll")) } |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+    if ($latestHooksDir) {
+        $latestHooks = ($latestHooksDir.FullName.TrimEnd('\') -replace '\\', '/') + '/'
+        Write-Host "[publish] 检测到最新 Dalamud Hooks：$latestHooks" -ForegroundColor DarkGray
+    }
+}
 
 function Build-And-PackPlugin {
     param(
@@ -53,7 +67,11 @@ function Build-And-PackPlugin {
     $curVersion = $manifest.AssemblyVersion
 
     Write-Host "[publish] 正在编译 $Name v$curVersion ..." -ForegroundColor Cyan
-    & $dotnet build $csprojPath -c Release | Out-Host
+    if ($latestHooks) {
+        & $dotnet build $csprojPath -c Release "-p:DalamudLibPath=$latestHooks" | Out-Host
+    } else {
+        & $dotnet build $csprojPath -c Release | Out-Host
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "$Name 编译失败（退出码 $LASTEXITCODE）"
     }
@@ -145,16 +163,17 @@ function Build-And-PackPlugin {
 $gposeEntry = Build-And-PackPlugin -Name "GPoseCam" -ProjectDir $root -NewVersion $GPoseCamVersion
 $autoRollEntry = Build-And-PackPlugin -Name "AutoRoll" -ProjectDir "D:\FF14Plugins\AutoRoll" -NewVersion $AutoRollVersion
 $arcadeEntry = Build-And-PackPlugin -Name "EorzeaArcade" -ProjectDir "D:\FF14Plugins\EorzeaArcade" -NewVersion $EorzeaArcadeVersion -ExtraFiles @("jobs_config.json", "icon.png", "Glasswork.dll", "Glasswork.Glass.dll", "Glasswork.Backend.dll", "Glasswork.Dalamud.dll") -ExtraDirs @("Games\SpireCoop\Data")
+$adventureEntry = Build-And-PackPlugin -Name "EorzeaAdventure" -ProjectDir "D:\FF14Plugins\EorzeaAdventure" -NewVersion $EorzeaAdventureVersion -ExtraFiles @("icon.png", "Glasswork.dll", "Glasswork.Glass.dll", "Glasswork.Backend.dll", "Glasswork.Dalamud.dll") -ExtraDirs @("Data", "Assets")
 
 $repoJsonPath = Join-Path $root "repo.json"
-$repoArray = @($gposeEntry, $autoRollEntry, $arcadeEntry)
+$repoArray = @($gposeEntry, $autoRollEntry, $arcadeEntry, $adventureEntry)
 $repoJson = ConvertTo-Json -InputObject $repoArray -Depth 10
 [System.IO.File]::WriteAllText($repoJsonPath, $repoJson, $utf8NoBom)
-Write-Host "[publish] 已更新 repo.json（GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion)）" -ForegroundColor Green
+Write-Host "[publish] 已更新 repo.json（GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion), EorzeaAdventure v$($adventureEntry.AssemblyVersion)）" -ForegroundColor Green
 
 if ($Push) {
     git add -A
-    git commit -m "Update plugins ($releaseTag): GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion)"
+    git commit -m "Update plugins ($releaseTag): GPoseCam v$($gposeEntry.AssemblyVersion), AutoRoll v$($autoRollEntry.AssemblyVersion), EorzeaArcade v$($arcadeEntry.AssemblyVersion), EorzeaAdventure v$($adventureEntry.AssemblyVersion)"
     git tag $releaseTag
     git push origin main
     if ($LASTEXITCODE -ne 0) {

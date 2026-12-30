@@ -12,7 +12,7 @@
     <AssemblyName>GPoseCam</AssemblyName>
     <RootNamespace>GPoseCam</RootNamespace>
     <Version>1.4.0.0</Version>
-    <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(AppData)\XIVLauncherCN\addon\Hooks\26-12-29-01\</DalamudLibPath>
+    <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(AppData)\XIVLauncherCN\addon\Hooks\26-12-30-01\</DalamudLibPath>
     <OutputPath>bin\$(Configuration)\</OutputPath>
   </PropertyGroup>
 
