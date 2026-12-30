@@ -7,3 +7,5 @@ dist/
 !plugins/GPoseCam/latest.zip
 !plugins/AutoRoll/latest.zip
 !plugins/EorzeaArcade/latest.zip
+!plugins/EorzeaAdventure/latest.zip
+!plugins/*/latest.zip

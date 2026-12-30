@@ -16,10 +16,10 @@
                      "brio",
                      "utility"
                  ],
-        "LastUpdate":  1798629363,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/GPoseCam/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/GPoseCam/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/GPoseCam/latest.zip"
+        "LastUpdate":  1798630823,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/GPoseCam/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/GPoseCam/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/GPoseCam/latest.zip"
     },
     {
         "Author":  "Senchi-2020",
@@ -36,10 +36,10 @@
                      "roll",
                      "utility"
                  ],
-        "LastUpdate":  1798629365,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/AutoRoll/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/AutoRoll/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/AutoRoll/latest.zip"
+        "LastUpdate":  1798630825,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/AutoRoll/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/AutoRoll/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/AutoRoll/latest.zip"
     },
     {
         "Author":  "Senchi-2020",
@@ -58,11 +58,11 @@
                      "lan",
                      "utility"
                  ],
-        "LastUpdate":  1798629368,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaArcade/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaArcade/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaArcade/latest.zip",
-        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaArcade/icon.png"
+        "LastUpdate":  1798630827,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaArcade/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaArcade/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaArcade/latest.zip",
+        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaArcade/icon.png"
     },
     {
         "Author":  "Senchi-2020",
@@ -81,10 +81,10 @@
                      "lan",
                      "spire"
                  ],
-        "LastUpdate":  1798629371,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaAdventure/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaAdventure/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaAdventure/latest.zip",
-        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-191559/plugins/EorzeaAdventure/icon.png"
+        "LastUpdate":  1798630829,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaAdventure/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaAdventure/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaAdventure/latest.zip",
+        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261230-194019/plugins/EorzeaAdventure/icon.png"
     }
 ]
