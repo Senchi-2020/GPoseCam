@@ -16,10 +16,10 @@
                      "brio",
                      "utility"
                  ],
-        "LastUpdate":  1798648196,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/GPoseCam/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/GPoseCam/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/GPoseCam/latest.zip"
+        "LastUpdate":  1798691500,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/GPoseCam/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/GPoseCam/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/GPoseCam/latest.zip"
     },
     {
         "Author":  "Senchi-2020",
@@ -36,10 +36,10 @@
                      "roll",
                      "utility"
                  ],
-        "LastUpdate":  1798648198,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/AutoRoll/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/AutoRoll/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/AutoRoll/latest.zip"
+        "LastUpdate":  1798691502,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/AutoRoll/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/AutoRoll/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/AutoRoll/latest.zip"
     },
     {
         "Author":  "Senchi-2020",
@@ -58,17 +58,17 @@
                      "lan",
                      "utility"
                  ],
-        "LastUpdate":  1798648199,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaArcade/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaArcade/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaArcade/latest.zip",
-        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaArcade/icon.png"
+        "LastUpdate":  1798691504,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaArcade/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaArcade/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaArcade/latest.zip",
+        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaArcade/icon.png"
     },
     {
         "Author":  "Senchi-2020",
         "Name":  "EorzeaAdventure",
         "InternalName":  "EorzeaAdventure",
-        "AssemblyVersion":  "1.2.0.0",
+        "AssemblyVersion":  "1.3.0.0",
         "Description":  "《艾欧泽亚！大冒险》—— FF14 四坦合作肉鸽爬塔独立插件（手绘风格主菜单与角色图鉴 + 骑士/战士/暗黑骑士/绝枪战士 0.1 精度全技能还原 + 1-2-3 连击变招 + 四大治疗神龛 29 项全队祝福 + 艾欧泽亚/诺弗兰特 2048x2048 官方地图 + 哈迪斯最终 BOSS + Radmin VPN 双人联机）。",
         "Punchline":  "FF14 四坦合作肉鸽爬塔《艾欧泽亚！大冒险》（手绘菜单 + 艾欧泽亚大地图 + 局域网双人联机）",
         "RepoUrl":  "https://github.com/Senchi-2020/GPoseCam",
@@ -81,10 +81,10 @@
                      "lan",
                      "spire"
                  ],
-        "LastUpdate":  1798648203,
-        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaAdventure/latest.zip",
-        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaAdventure/latest.zip",
-        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaAdventure/latest.zip",
-        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-002953/plugins/EorzeaAdventure/icon.png"
+        "LastUpdate":  1798691508,
+        "DownloadLinkInstall":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaAdventure/latest.zip",
+        "DownloadLinkUpdate":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaAdventure/latest.zip",
+        "DownloadLinkTesting":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaAdventure/latest.zip",
+        "IconUrl":  "https://cdn.jsdelivr.net/gh/Senchi-2020/GPoseCam@rel-20261231-123137/plugins/EorzeaAdventure/icon.png"
     }
 ]
